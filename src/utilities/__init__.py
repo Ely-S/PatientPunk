@@ -395,7 +395,9 @@ def llm_call(
 
     def _cached_request(budget: int) -> str:
         return cached_completion(
-            provider=LLM_PROVIDER,
+            # The pin isn't in the request text, so it goes in the key: a run pinned to one upstream
+            # provider must not replay a reply another one gave. Unpinned keys are unchanged.
+            provider=LLM_PROVIDER + "".join(f"+{p.replace('/', '_')}" for p in LLM_PROVIDER_ORDER),
             model=model,
             system=system,
             prompt=prompt,
