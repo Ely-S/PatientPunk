@@ -325,6 +325,13 @@ def test_evaluate_over_runs_asks_afresh_and_reports_the_spread(tmp_path, monkeyp
     assert json.loads((tmp_path / "test_runs.jsonl").read_text())["runs"] == 3
 
 
+def test_changed_stated_counts_only_items_where_some_run_gave_the_field():
+    items = [item("a", "I live in Ohio", label(state=("Ohio", "Ohio"))), item("b", "no place here", label())]
+    ohio, texas = {"state": ("Ohio", "Ohio")}, {"state": ("Texas", "Ohio")}
+    state = ts.spread(items, [{"a": ohio, "b": {}}, {"a": texas, "b": {}}])["state"]
+    assert (state["changed"], state["changed_stated"], state["stated_n"]) == (0.5, 1.0, 1)
+
+
 def test_evaluate_once_reports_as_before(tmp_path, monkeypatch):
     (tmp_path / "testset.jsonl").write_text(json.dumps(item("a", "I'm 34", label(age=("34", "I'm 34")))) + "\n")
     monkeypatch.setattr(extractor, "get_client", lambda: None)
