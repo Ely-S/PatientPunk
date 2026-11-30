@@ -170,15 +170,15 @@ def _resolve(claims: list[tuple], reference: int | None) -> tuple[tuple, set[str
             # A US state names its country too, so "Texas" alone is "United States / Texas".
             by_field["country"].append((date, post_id, "United States"))
     ages = [a for a in (_age_now(v, d, reference) for d, _, v in by_field["age"]) if a is not None]
-    # When claims conflict (after advancing all of them to the same date), take the age most of them
-    # agree with, to within a year, so one stray age ("23, 24, 34, 24") doesn't decide. When that
-    # leaves ages more than a year apart ("23" then "18"), age never goes backwards: the older
-    # (higher) one stands. Otherwise the newest of the agreeing claims. Disagreements are still counted.
-    support = [sum(abs(a[0] - b[0]) <= 1 for b in ages) for a in ages]
-    agreed = [a for a, s in zip(ages, support) if s == max(support)]
-    if agreed and max(a[0] for a in agreed) - min(a[0] for a in agreed) > 1:
-        agreed = [max(agreed, key=lambda a: a[0])]
-    age = agreed[-1][0] if agreed else None
+    # All claims are advanced to the same date first. A stated age beats a range or decade ("in my 30s",
+    # then "36", is 36), so ranges count only when no number was given. Then the one-year window
+    # [a, a + 1] holding the most claims wins, so one stray age ("23, 24, 34, 24") doesn't decide; a
+    # tie goes to the higher window, so age never goes backwards ("23" then "18" stays 23 and up). Within
+    # the window, the highest age: advancing by whole years can only undercount. Disagreements are
+    # still counted.
+    pool = [a for a, estimated in ages if not estimated] or [a for a, _ in ages]
+    start = max(pool, key=lambda a: (sum(a <= b <= a + 1 for b in pool), a), default=None)
+    age = max(b for b in pool if start <= b <= start + 1) if pool else None
     # Age as written, not advanced: a minor when they wrote it stays flagged, for exclusion.
     written = [a[0] for a in (stated_age(v) for _, _, v in by_field["age"]) if a is not None]
     ever_minor = int(min(written) < 18) if written else None

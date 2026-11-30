@@ -66,6 +66,19 @@ def test_one_stray_age_does_not_decide(conn):
     assert conn.execute("SELECT age FROM user_profiles_latest WHERE user_id = 'a'").fetchone() == (27.0,)
 
 
+def test_a_stated_age_beats_a_decade_and_the_best_supported_window_takes_its_highest_age(conn):
+    post(conn, "p1", "a", 2020), post(conn, "p2", "a", 2026)
+    for i in range(6):
+        post(conn, f"b{i}", "b", 2026)
+    r = run(conn)
+    read(conn, r, "p1", age="in my 30s"), read(conn, r, "p2", age="36")  # the 30s would advance to 41
+    for i, age in enumerate(("28", "29", "29", "30", "30", "30")):  # said 30 most often, and last
+        read(conn, r, f"b{i}", age=age)
+    resolve_profiles(conn, r)
+    ages = dict(conn.execute("SELECT user_id, age FROM user_profiles_latest").fetchall())
+    assert ages == {"a": 36.0, "b": 30.0}
+
+
 def test_age_advances_to_the_users_newest_post(conn):
     post(conn, "p1", "a", 2024), post(conn, "p2", "a", 2026), post(conn, "p3", "b", 2030)
     r = run(conn)
