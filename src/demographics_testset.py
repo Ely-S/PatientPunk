@@ -581,7 +581,7 @@ def predict(items: list[dict]) -> tuple[dict[str, dict | str | None], dict[str, 
 def spread(items: list[dict], runs: list[dict]) -> dict:
     """Over runs of one prompt (#237): each field's precision and recall as mean, min and max, pooled
     and on the random stratum, and ``changed``, the share of items whose claim for the field differed
-    between any two runs, over the items every run read; ``changed_stated`` is that share over the
+    between any two runs, over the items every run read; ``changed_when_stated`` is that share over the
     ``stated_n`` of those items where some run claimed the field."""
     def summary(values: list) -> dict | None:
         values = [v for v in values if v is not None]
@@ -597,7 +597,7 @@ def spread(items: list[dict], runs: list[dict]) -> dict:
         changed = sum(len({claim(r, p, f) for r in runs}) > 1 for p in read)
         out[f]["changed"] = round(changed / len(read), 3) if read else None
         stated = [p for p in read if any(claim(r, p, f) is not None for r in runs)]
-        out[f]["changed_stated"] = round(changed / len(stated), 3) if stated else None
+        out[f]["changed_when_stated"] = round(changed / len(stated), 3) if stated else None
         out[f]["stated_n"] = len(stated)
     return out
 
