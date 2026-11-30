@@ -47,7 +47,8 @@ age) goes in `others` for that field, so a model that claims it is scored as a w
 
 **age.** The author's own current age at the time of writing. Write it as stated: `"26"`,
 `"30s"`, `"late 30s"`, `"25-34"`. Empty for: past ages ("when I was 22", "31 when I got sick": both go
-in `others`), other people ("my 11yo son", "my wife is 36": `others`), news subjects, weights and
+in `others`), other people ("my 11yo son", "my wife is 36": `others`; a study's subjects, "enrolled
+people aged 41 to 61", go there too, as `["41 to 61"]`), news subjects, weights and
 durations ("I'm 25 lb underweight", "15 years in"), and ages implied but not stated (school year,
 birth year, "I'm a grandmother"). "I'm 18 (19 on the 19th)" is `"18"`. "57m" or "(31F)" posted as the
 author's description of themselves is the age. A decade or range is a claim (`"late 30s"`). A bound,
@@ -68,7 +69,11 @@ are she/her" is `"female"`, and "he/him" is `"male"`. "they/them" alone is empty
 which. Empty for pronouns others use for the author, usernames, writing style, and what others call the
 author. Words about other
 people never count ("my husband", "my daughter"); their sex goes in `others` only when it's written
-as a value a model could grab, as in "my daughter (16F)" (`others` sex `["F"]`). The author's own sex at birth or
+as a value a model could grab, as in "my daughter (16F)" (`others` sex `["F"]`). A sex word aimed at
+readers or in a general remark is not the author's either and goes in `others` as written ("any
+AFAB folks here?" is `["AFAB"]`, "it mostly happens to women" is `["women"]`). An orientation is no
+sex: "gay man" is `"man"`. A lab or staging code ("F3 fibrosis", "M2 macrophages") is no sex or age.
+The author's own sex at birth or
 presentation is part of their sex value, joined with ` | ` in their words: "trans masc person who was
 born female" is `"trans masc | born female"`, "nonbinary (afab)" is `"nonbinary | afab"`, "nonbinary
 but very female presenting" is `"nonbinary | female presenting"`. It never goes in `others`, which is
@@ -76,13 +81,20 @@ for other people and for traps such as what others call the author.
 
 **country, state.** Where the author lives, one place each. "45 male here in Tennessee" is state
 `"Tennessee"` with country empty: label only what is named, never what it implies. Living there
-must be stated in the present: "here in", "I live in", "we're in", "my GP in X". A demonym or "I'm
-from X" alone is not residence: "I'm Canadian" and "I'm from Ohio" go in `others` (country
-`["Canada"]`, state `["Ohio"]`), written as the place's name. Abbreviations are
+must be stated in the present: "here in", "I live in", "we're in", "my GP in X". A demonym, "I'm
+from X" or "born in X" alone is not residence: "I'm Canadian" and "I'm from Ohio" go in `others` (country
+`["Canada"]`, state `["Ohio"]`), written as the place's name. After a move, the new place is where
+the author lives and the old one goes in `others` ("I moved from Texas to Ohio" is state `"Ohio"`,
+`others` state `["Texas"]`; #238). A past home goes in `others` the same way ("I was living in
+Redmond, WA when this started" is `others` city `["Redmond, WA"]`, state `["WA"]`). A word that is
+also a state code names no state ("my ME is worse", "OR maybe"), and a code from another country is
+that country's state ("Perth, WA, Australia" is state `"Western Australia"`, not Washington). A
+country whose name has "and" in it ("Bosnia and Herzegovina") is one place. Abbreviations are
 fine (`"TX"`, `"UK"`); the evaluation treats them as the full name, as the pipeline stores them
 (`canonical_place` in `src/resolve_demographics.py`). Empty for places they visited,
-were treated in, or are comparing ("doctors in Germany prescribe..."), and for unnamed places ("a
-third world country"). Two places they live between ("I split time between Ohio and Florida") is
+were treated in, or are comparing ("doctors in Germany prescribe..."), for unnamed places ("a
+third world country"), and for regions that are no country or state ("the Midwest", "Europe"),
+which go nowhere, not even `others`. Two places they live between ("I split time between Ohio and Florida") is
 empty, as the extractor refuses two places.
 
 **city.** The city or town where the author lives, not one they travelled to or were treated in
@@ -100,6 +112,10 @@ of the illnesses and symptoms the author says they have or had, each
 - `severity`: `"mild"`, `"moderate"` or `"severe"` as the post describes it now; `"resolved"` when the
   author says it is gone or describes it only in the past ("I had shingles in 2019"); `null` when the
   post doesn't say. A phrase naming several levels takes the worst ("moderate to severe" is `"severe"`).
+  A condition that came back or isn't fully gone ("went away for a month, then came back", "not fully
+  recovered", "hasn't gone away") is not `"resolved"`, and neither is one that stopped the author
+  doing something ("I can't work anymore"); one that was worse and is now gone is ("was severe for a
+  year and is now completely gone").
 - Not the author's: someone else's condition ("my mom has MS"), one they only ask or wonder about
   ("could this be POTS?"), and a covid infection itself (long covid is a condition).
 - Only a named diagnosis or a named symptom is a condition. A vague self-assessment is not: "I feel
@@ -201,8 +217,10 @@ cases under `case`, and records the selection in `manifest.json` under `curated`
 in `curation.jsonl`: the labeler sees only the text, so the reason for a pick can't steer its label.
 Every curated label is reviewed by a person before it counts.
 
-`tests/fixtures/demographics_synthetic.jsonl` holds the `synthetic` stratum: about 20 short posts
-written to the rules above, one per hard case, with no patient text, so it lives in Git. `evaluate`
+`tests/fixtures/demographics_synthetic.jsonl` holds the `synthetic` stratum: short posts
+written to the rules above, at least one per case in `src/demographics_testset_cases.json`, with no
+patient text, so it lives in Git. A case with `n` 0 has synthetic posts only, until real items are
+curated for it. `evaluate`
 always includes them, whatever `--split` says: they are rule regressions, not a sample, and they are
 left out of the pooled metrics, so including them in both splits leaks nothing into test scores.
 The evaluator matches spellings of one identity ("MtF" and "trans woman", "FtM" and "trans masc",
