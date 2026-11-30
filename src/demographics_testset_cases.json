@@ -14,7 +14,7 @@
   },
   "past_age": {
     "n": 15, "fields": ["age"], "why": "ages at past events, recent ones included, go in others",
-    "pattern": "\\b(?:when i was|since i was|at age|at the age of)\\s+\\d{1,2}\\b|\\b(?:got sick|diagnosed|fell ill|got covid)\\b[^.?!\\n]{0,25}\\bat\\s+\\d{1,2}\\b|\\b\\d{1,2}\\s+when\\s+i\\s+(?:got|was|fell|first)\\b|\\b(?:about|around)\\s+\\d{2}\\b(?!\\s*(?:mg|mcg|lbs?|kg|%|min|days?|weeks?|months?|years?))[^.?!\\n]{0,40}\\bthen\\b"
+    "pattern": "\\b(?:when i was|since i was|at age|at the age of)\\s+\\d{1,2}\\b|\\b(?:got sick|diagnosed|fell ill|got covid)\\b[^.?!\\n]{0,25}\\bat\\s+\\d{1,2}\\b|\\b\\d{1,2}\\s+when\\s+i\\s+(?:got|was|fell|first)\\b|\\b(?:about|around)\\s+\\d{2}\\b(?!\\s*(?:mg|mcg|lbs?|kg|%|min|days?|weeks?|months?|years?\\b(?![\\s-]*old)))[^.?!\\n]{0,40}\\bthen\\b"
   },
   "bound_or_vague_age": {
     "n": 20, "fields": ["age"], "why": "bounds, comparisons and future ages are not claims",
