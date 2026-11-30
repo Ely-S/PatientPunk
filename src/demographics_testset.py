@@ -594,8 +594,6 @@ def spread(items: list[dict], runs: list[dict]) -> dict:
                   for group, reps in reports.items()}
         changed = sum(len({claim(r, p, f) for r in runs}) > 1 for p in read)
         out[f]["changed"] = round(changed / len(read), 3) if read else None
-        # As #237 counted it. Most posts state no place, so "changed" alone makes a field that is
-        # rarely stated look stable.
         stated = [p for p in read if any(claim(r, p, f) is not None for r in runs)]
         out[f]["changed_stated"] = round(changed / len(stated), 3) if stated else None
         out[f]["stated_n"] = len(stated)
