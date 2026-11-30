@@ -227,10 +227,9 @@ or invent a difference between prompts. Use 3 or more runs when comparing prompt
 times as much. Each run's predictions go to `predictions_<split>_<tag>_run<k>.jsonl`. The report's
 metrics are run 1's, and `runs` adds, per field, precision and recall as `mean`, `min` and `max`
 (`pooled`, and on `random`), and `changed`, the share of pooled items whose answer differed between
-any two runs, out of `changed_n` items every run read. Most posts state no place, so `changed` is small
-even for an unstable field; `changed_stated` is the same count out of the `stated_n` items where some
-run gave the field, which is how #237 counted its 13–20%. Both grow with N, since more runs give more
-chances to differ, so compare them only at the same N.
+any two runs, out of `changed_n` items every run read. `changed_stated` counts only the `stated_n`
+items where some run gave the field, as #237 did; most posts state no place, so `changed` understates
+an unstable field. Both rise with N, so compare them at the same N.
 
 ## Reading a report
 
