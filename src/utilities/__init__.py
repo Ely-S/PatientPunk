@@ -387,7 +387,6 @@ def llm_call(
 
     def _cached_request(budget: int) -> str:
         return cached_completion(
-            # Reasoning changes the reply, so a non-default mode keys apart; default keys are unchanged.
             provider=LLM_PROVIDER + ("+reasoning" if LLM_REASONING_MODE == "provider_default" else ""),
             model=model,
             system=system,

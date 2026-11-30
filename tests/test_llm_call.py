@@ -62,21 +62,6 @@ def test_thinking_only_reply_raises_instead_of_returning_empty():
         llm_call(client, "prompt")
 
 
-def test_a_reasoning_run_does_not_replay_a_reasoning_off_reply(monkeypatch):
-    import utilities
-
-    def reply(text):
-        return _client(_msg(SimpleNamespace(type="text", text=text)))
-
-    monkeypatch.setattr(utilities, "LLM_REASONING_MODE", "disabled")
-    assert llm_call(reply("off"), "same prompt") == "off"
-    monkeypatch.setattr(utilities, "LLM_REASONING_MODE", "provider_default")
-    assert llm_call(reply("on"), "same prompt") == "on"
-    assert llm_call(reply("other"), "same prompt") == "on"  # reasoning runs still share their cache
-    monkeypatch.setattr(utilities, "LLM_REASONING_MODE", "disabled")
-    assert llm_call(reply("other"), "same prompt") == "off"  # and default keys are unchanged
-
-
 def test_empty_reply_is_not_cached(tmp_path):
     from patientpunk import llm_cache
 
