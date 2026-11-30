@@ -82,7 +82,7 @@
   },
   "two_homes": {
     "n": 0, "fields": ["country", "state", "city"], "why": "two places lived in at once give no place; synthetic only (n 0) until real items are curated",
-    "pattern": "\\bsplit (?:my )?time between\\b|\\bsummers in\\b.*\\bwinters in\\b"
+    "pattern": "\\bsplit (?:my |our )?time between\\b|\\bsummers in\\b.*\\bwinters in\\b"
   },
   "place_lowercase": {
     "n": 0, "fields": ["country"], "why": "a place written in lower case is still a place; synthetic only (n 0) until real items are curated",
@@ -132,5 +132,28 @@
   "covid_infection": {
     "n": 0, "fields": ["conditions"], "why": "a covid infection itself is no condition; long covid is; synthetic only (n 0) until real items are curated", "conditions": true,
     "pattern": "\\b(?:got|had|caught|tested positive for)\\s+covid\\b"
+  },
+  "sex_general_remark": {
+    "n": 0, "fields": ["sex"], "why": "a sex word aimed at readers or in a general remark (\"any AFAB folks here?\", \"it mostly happens to women\") is not the author's; synthetic only (n 0) until real items are curated",
+    "pattern": "\\b(?:any|other|fellow)\\s+(?:women|men|ladies|guys|afab|amab)\\b|\\bhappens?\\s+(?:mostly\\s+|more\\s+)?(?:to|in)\\s+(?:women|men)\\b|\\bif you(?:'re| are| were)\\s+(?:a\\s+)?(?:woman|man|female|male|afab|amab|assigned)\\b"
+  },
+  "state_code_lookalike": {
+    "n": 0, "fields": ["state"], "why": "a word or abbreviation that is also a US state code (\"my ME\", \"OR maybe\", \"my MS nurse\") names no state; synthetic only (n 0) until real items are curated",
+    "ignore_case": false,
+    "pattern": "\\b(?:[Mm]y|[Tt]he)\\s+(?:ME|MS|PA|MD|CO)\\b(?!/)|\\bOR\\s+(?:maybe|not|so|just)\\b"
+  },
+  "code_not_age_or_sex": {
+    "n": 0, "fields": ["age", "sex"], "why": "a lab or staging code (\"F3 fibrosis\", \"M2 macrophages\") is not an age or sex; synthetic only (n 0) until real items are curated",
+    "ignore_case": false,
+    "pattern": "\\b(?:M[12]|F[0-4])\\s+(?:macrophages?|fibrosis|stage)\\b"
+  },
+  "study_population_age": {
+    "n": 0, "fields": ["age"], "why": "the ages of a study's or story's subjects (\"enrolled people aged 41 to 61\") are not the author's; synthetic only (n 0) until real items are curated",
+    "pattern": "\\b(?:aged|ages)\\s+\\d{2}\\s*(?:-|to)\\s*\\d{2}\\b|\\b\\d{2}\\s*(?:-|to)\\s*\\d{2}[\\s-]year[\\s-]olds\\b"
+  },
+  "packed_code_self": {
+    "n": 0, "fields": ["age", "sex"], "why": "the author's own packed age and sex (\"34F\", \"(36/M)\") is both claims; synthetic only (n 0) until real items are curated",
+    "ignore_case": false,
+    "pattern": "\\(\\s*\\d{2}\\s*/?\\s*[MF]\\s*\\)|(?:\\A|\\n)\\s*\\d{2}\\s*/?\\s*[MF]\\b"
   }
 }

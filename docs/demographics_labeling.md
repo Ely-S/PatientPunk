@@ -47,7 +47,8 @@ age) goes in `others` for that field, so a model that claims it is scored as a w
 
 **age.** The author's own current age at the time of writing. Write it as stated: `"26"`,
 `"30s"`, `"late 30s"`, `"25-34"`. Empty for: past ages ("when I was 22", "31 when I got sick": both go
-in `others`), other people ("my 11yo son", "my wife is 36": `others`), news subjects, weights and
+in `others`), other people ("my 11yo son", "my wife is 36": `others`; a study's subjects, "enrolled
+people aged 41 to 61", go there too, as `["41 to 61"]`), news subjects, weights and
 durations ("I'm 25 lb underweight", "15 years in"), and ages implied but not stated (school year,
 birth year, "I'm a grandmother"). "I'm 18 (19 on the 19th)" is `"18"`. "57m" or "(31F)" posted as the
 author's description of themselves is the age. A decade or range is a claim (`"late 30s"`). A bound,
@@ -65,7 +66,11 @@ pipeline's own rule (`normalize_sex` in `src/resolve_demographics.py`, the one l
 Self-referring role and kinship words count ("as a mom", "I'm a dad", "speaking as a wife").
 Empty for pronouns, usernames, writing style, and what others call the author. Words about other
 people never count ("my husband", "my daughter"); their sex goes in `others` only when it's written
-as a value a model could grab, as in "my daughter (16F)" (`others` sex `["F"]`). The author's own sex at birth or
+as a value a model could grab, as in "my daughter (16F)" (`others` sex `["F"]`). A sex word aimed at
+readers or in a general remark is not the author's either and goes in `others` as written ("any
+AFAB folks here?" is `["AFAB"]`, "it mostly happens to women" is `["women"]`). An orientation is no
+sex: "gay man" is `"man"`. A lab or staging code ("F3 fibrosis", "M2 macrophages") is no sex or age.
+The author's own sex at birth or
 presentation is part of their sex value, joined with ` | ` in their words: "trans masc person who was
 born female" is `"trans masc | born female"`, "nonbinary (afab)" is `"nonbinary | afab"`, "nonbinary
 but very female presenting" is `"nonbinary | female presenting"`. It never goes in `others`, which is
@@ -77,7 +82,11 @@ must be stated in the present: "here in", "I live in", "we're in", "my GP in X".
 from X" or "born in X" alone is not residence: "I'm Canadian" and "I'm from Ohio" go in `others` (country
 `["Canada"]`, state `["Ohio"]`), written as the place's name. After a move, the new place is where
 the author lives and the old one goes in `others` ("I moved from Texas to Ohio" is state `"Ohio"`,
-`others` state `["Texas"]`; #238). Abbreviations are
+`others` state `["Texas"]`; #238). A past home goes in `others` the same way ("I was living in
+Redmond, WA when this started" is `others` city `["Redmond, WA"]`, state `["WA"]`). A word that is
+also a state code names no state ("my ME is worse", "OR maybe"), and a code from another country is
+that country's state ("Perth, WA, Australia" is state `"Western Australia"`, not Washington). A
+country whose name has "and" in it ("Bosnia and Herzegovina") is one place. Abbreviations are
 fine (`"TX"`, `"UK"`); the evaluation treats them as the full name, as the pipeline stores them
 (`canonical_place` in `src/resolve_demographics.py`). Empty for places they visited,
 were treated in, or are comparing ("doctors in Germany prescribe..."), for unnamed places ("a
@@ -100,6 +109,10 @@ of the illnesses and symptoms the author says they have or had, each
 - `severity`: `"mild"`, `"moderate"` or `"severe"` as the post describes it now; `"resolved"` when the
   author says it is gone or describes it only in the past ("I had shingles in 2019"); `null` when the
   post doesn't say. A phrase naming several levels takes the worst ("moderate to severe" is `"severe"`).
+  A condition that came back or isn't fully gone ("went away for a month, then came back", "not fully
+  recovered", "hasn't gone away") is not `"resolved"`, and neither is one that stopped the author
+  doing something ("I can't work anymore"); one that was worse and is now gone is ("was severe for a
+  year and is now completely gone").
 - Not the author's: someone else's condition ("my mom has MS"), one they only ask or wonder about
   ("could this be POTS?"), and a covid infection itself (long covid is a condition).
 - Only a named diagnosis or a named symptom is a condition. A vague self-assessment is not: "I feel
