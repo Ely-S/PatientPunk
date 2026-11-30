@@ -387,7 +387,7 @@ def llm_call(
 
     def _cached_request(budget: int) -> str:
         return cached_completion(
-            provider=LLM_PROVIDER,
+            provider=LLM_PROVIDER + ("+reasoning" if LLM_REASONING_MODE == "provider_default" else ""),
             model=model,
             system=system,
             prompt=prompt,
