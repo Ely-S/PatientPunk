@@ -100,3 +100,15 @@ def test_the_condition_filter_finds_a_condition_by_any_of_its_names(conn, asked)
     conn.execute("INSERT INTO treatment_reports (report_id, run_id, post_id, user_id, drug_id, sentiment, "
                  "signal_strength) VALUES (1, ?, 'a1', 'a', 1, 'positive', 'strong')", (r,))
     assert [row["n_reports"] for row in query_treatment_outcomes(conn, condition=asked)] == [1]
+
+
+@pytest.mark.parametrize("stored, asked, found", [
+    ("leg cramp", "cramp", True), ("post-covid dysautonomia", "post covid", True), ("pem", "crash", True),
+    ("pemphigus", "crash", False), ("alcohol intolerance", "LC", False),
+])
+def test_the_condition_filter_matches_whole_words(conn, stored, asked, found):
+    r = register_run(conn, "demographics", {})
+    observe(conn, r, "a1", "a", stored)
+    conn.execute("INSERT INTO treatment_reports (report_id, run_id, post_id, user_id, drug_id, sentiment, "
+                 "signal_strength) VALUES (1, ?, 'a1', 'a', 1, 'positive', 'strong')", (r,))
+    assert bool(query_treatment_outcomes(conn, condition=asked)) == found

@@ -360,10 +360,14 @@ def query_treatment_outcomes(
             "EXISTS ("
             "  SELECT 1 FROM condition_observations c"
             "  WHERE c.user_id = tr.user_id"
-            "  AND LOWER(c.condition_name) LIKE LOWER(?)"
+            "  AND (' ' || REPLACE(LOWER(c.condition_name), '-', ' ') || ' ' LIKE ?"
+            "    OR ' ' || REPLACE(LOWER(c.condition_name), '-', ' ') || ' ' LIKE ?)"
             ")"
         )
-        params.append(f"%{canonical_condition(condition)}%")  # "LC" finds long covid, as stored
+        # Whole words of the term as typed or of its canonical name: "LC" and "crash" find long covid and
+        # pem (not "alcohol" or "pemphigus"), and "cramp" still finds "leg cramp".
+        params += [f"% {' '.join(term.casefold().replace('-', ' ').split())} %"
+                   for term in (condition, canonical_condition(condition))]
 
     if sex:
         where_clauses.append(

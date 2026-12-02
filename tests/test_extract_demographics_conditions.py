@@ -576,11 +576,20 @@ def test_severity_takes_the_worst_level_a_phrase_names(stated, severity):
     ("this time lost my sense of taste and smell", None),
     # a quote saying it hasn't gone
     ("the fatigue never went away", None), ("it hasn't fully cleared", None), ("I'm not recovered", None),
-    ("didn't go away", None), ("still not gone", None),
+    ("didn't go away", None), ("still not gone", None), ("it hasn’t gone away", None),
+    ("not 100% recovered", None), ("not in remission", None), ("went away for a month then came back", None),
+    # "stopped" and "no longer" about something else
+    ("I stopped taking meds", None), ("no longer able to work", None),
 ])
 def test_resolved_needs_a_quote_saying_the_condition_is_gone(evidence, severity):
     reply = {"conditions": [condition("long covid", evidence, severity="resolved")]}
     assert demographics.parse_conditions(reply)[0][2] == severity
+
+
+@pytest.mark.parametrize("evidence, severity", [("My POTS went away", "resolved"), ("POTS resolved", None)])
+def test_resolved_needs_the_posts_own_words(evidence, severity):
+    reply = {"conditions": [condition("POTS", evidence, severity="resolved")]}
+    assert demographics.parse_conditions(reply, "Thankfully my POTS went away last year")[0][2] == severity
 
 
 def test_a_condition_listed_twice_keeps_its_stated_severity():
