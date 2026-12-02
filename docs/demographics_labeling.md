@@ -7,7 +7,7 @@ outside Git because it holds patient text: in `demographics_testset/` under the 
 `$PATIENTPUNK_DATA` or else `PatientPunk_data/` beside the checkout (as in
 [database-provenance.md](database-provenance.md)). Every command uses it unless `--testset` (or
 `sample --out`) names another directory. A set made under the old default moves with
-`mv data/demographics_testset "${PATIENTPUNK_DATA:-../PatientPunk_data}/"`.
+`mkdir -p "${PATIENTPUNK_DATA:-../PatientPunk_data}" && mv data/demographics_testset "${PATIENTPUNK_DATA:-../PatientPunk_data}/demographics_testset"`.
 
 The shared copy is to go in private S3 under `s3://patientpunk/demographics_testset/` (not uploaded
 yet; uploading needs a yes for each object, AGENTS.md). Once it is there, with the bucket's keys in the
