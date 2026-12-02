@@ -328,8 +328,17 @@ def test_evaluate_over_runs_asks_afresh_and_reports_the_spread(tmp_path, monkeyp
 def test_changed_when_stated_counts_only_items_where_some_run_gave_the_field():
     items = [item("a", "I live in Ohio", label(state=("Ohio", "Ohio"))), item("b", "no place here", label())]
     ohio, texas = {"state": ("Ohio", "Ohio")}, {"state": ("Texas", "Ohio")}
-    state = ts.spread(items, [{"a": ohio, "b": {}}, {"a": texas, "b": {}}])["state"]
+    state = ts.spread(items, [({"a": ohio, "b": {}}, None), ({"a": texas, "b": {}}, None)])["state"]
     assert (state["changed"], state["changed_when_stated"], state["stated_n"]) == (0.5, 1.0, 1)
+
+
+def test_spread_scores_the_conditions_of_every_run():
+    pots = {"name": "POTS", "type": "illness", "severity": "severe", "evidence": "my POTS"}
+    items = [item("a", "my POTS is severe", {**label(), "conditions": [pots]})]
+    found, missed = [("pots", "illness", "severe", "my POTS")], [("pots", "illness", "mild", "my POTS")]
+    cond = ts.spread(items, [({"a": {}}, {"a": found}), ({"a": {}}, {"a": missed}), ({"a": {}}, {"a": []})])["conditions"]
+    assert cond["pooled"]["recall"] == {"mean": 0.667, "min": 0.0, "max": 1.0} == cond["random"]["recall"]
+    assert cond["pooled"]["severity_agreement"] == {"mean": 0.5, "min": 0.0, "max": 1.0}  # a run that found none has none
 
 
 def test_evaluate_once_reports_as_before(tmp_path, monkeypatch):

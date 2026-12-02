@@ -578,16 +578,18 @@ def predict(items: list[dict]) -> tuple[dict[str, dict | str | None], dict[str, 
     return predictions, conditions or None
 
 
-def spread(items: list[dict], runs: list[dict]) -> dict:
-    """Over runs of one prompt (#237): each field's precision and recall as mean, min and max, pooled
-    and on the random stratum, and ``changed``, the share of items whose claim for the field differed
+def spread(items: list[dict], runs: list[tuple[dict, dict | None]]) -> dict:
+    """Over runs of one prompt (#237), each a (predictions, conditions) pair from predict(): each field's
+    and the conditions' precision and recall as mean, min and max, pooled and on the random stratum, and
+    ``changed``, the share of items whose claim for the field differed
     between any two runs, over the items every run read; ``changed_when_stated`` is that share over the
     ``stated_n`` of those items where some run claimed the field."""
     def summary(values: list) -> dict | None:
         values = [v for v in values if v is not None]
         return {"mean": round(sum(values) / len(values), 3), "min": min(values), "max": max(values)} if values else None
     random_items = [it for it in items if "random" in it["strata"]]
-    reports = {"pooled": [score(items, r) for r in runs], "random": [score(random_items, r) for r in runs]}
+    reports = {"pooled": [score(items, p, c) for p, c in runs], "random": [score(random_items, p, c) for p, c in runs]}
+    runs = [p for p, _ in runs]
     read = [it["post_id"] for it in items if all(r.get(it["post_id"]) is not None for r in runs)]
     claim = lambda r, post_id, f: None if r[post_id] == "blocked" or f not in r[post_id] else key(f, r[post_id][f][0])
     out = {"n": len(runs), "changed_n": len(read)}
@@ -599,6 +601,9 @@ def spread(items: list[dict], runs: list[dict]) -> dict:
         stated = [p for p in read if any(claim(r, p, f) is not None for r in runs)]
         out[f]["changed_when_stated"] = round(changed / len(stated), 3) if stated else None
         out[f]["stated_n"] = len(stated)
+    out["conditions"] = {group: {m: summary([(rep.get("conditions") or {}).get(m) for rep in reps])
+                                 for m in ("precision", "recall", "severity_agreement")}
+                         for group, reps in reports.items()}
     return out
 
 
@@ -653,7 +658,7 @@ def evaluate(testset: Path, split: str, tag: str, *, dry_run: bool = False, runs
                                             predictions, conditions),
               "profiles": score_profiles(items, authors, predictions)}
     if runs > 1:  # the metrics above are run 1's
-        report["runs"] = spread(pooled, [p for p, _ in results])
+        report["runs"] = spread(pooled, results)
     (testset / f"report_{name}.json").write_text(json.dumps(report, indent=2) + "\n")
     if split in ("test", "all"):  # the test split is for final comparisons: keep a record of every look
         with open(testset / "test_runs.jsonl", "a", encoding="utf-8") as f:

@@ -244,7 +244,8 @@ metrics are run 1's, and `runs` adds, per field, precision and recall as `mean`,
 (`pooled`, and on `random`), and `changed`, the share of pooled items whose answer differed between
 any two runs, out of `changed_n` items every run read. `changed_when_stated` counts only the
 `stated_n` items where some run gave the field, as #237 did; most posts state no place, so `changed`
-understates an unstable field. Both rise with N, so compare them at the same N.
+understates an unstable field. Both rise with N, so compare them at the same N. `runs.conditions`
+gives the conditions' precision, recall and severity agreement as `mean`, `min` and `max` too.
 
 ## Reading a report
 
