@@ -3,7 +3,20 @@
 The set scores the per-post extractor (`src/extract_demographics_conditions.py`, prompt in
 `src/prompts/demographic_prompt.py`) one post at a time, as #206 reads them. Labels hold what the
 post's **author** states **outright** about **themselves**, in **this post**, as written. The set lives
-outside Git (`data/demographics_testset/`, ignored), because it holds patient text.
+outside Git because it holds patient text: in `demographics_testset/` under the data root, which is
+`$PATIENTPUNK_DATA` or else `PatientPunk_data/` beside the checkout (as in
+[database-provenance.md](database-provenance.md)). Every command uses it unless `--testset` (or
+`sample --out`) names another directory. A set made under the old default moves with
+`mkdir -p "${PATIENTPUNK_DATA:-../PatientPunk_data}" && mv data/demographics_testset "${PATIENTPUNK_DATA:-../PatientPunk_data}/demographics_testset"`.
+
+The shared copy is to go in private S3 under `s3://patientpunk/demographics_testset/` (not uploaded
+yet; uploading needs a yes for each object, AGENTS.md). Once it is there, with the bucket's keys in the
+environment (us-west-1; never print them), download it with:
+
+```bash
+export MC_HOST_pp="https://${AWS_ACCESS_KEY_ID}:<url-encoded secret>@s3.us-west-1.amazonaws.com"
+mc mirror pp/patientpunk/demographics_testset/ "${PATIENTPUNK_DATA:-../PatientPunk_data}/demographics_testset/"
+```
 
 ## Files
 
@@ -97,11 +110,13 @@ of the illnesses and symptoms the author says they have or had, each
 - `name`: the common name ("long covid", "ME/CFS", "POTS", "brain fog"); the evaluation matches it
   through the pipeline's `canonical_condition`, so "long-haul covid" and "long covid" are one.
 - `type`: `"illness"` or `"symptom"`.
-- `severity`: `"mild"`, `"moderate"` or `"severe"` as the post describes it now; `"resolved"` when the
-  author says it is gone or describes it only in the past ("I had shingles in 2019"); `null` when the
-  post doesn't say. A phrase naming several levels takes the worst ("moderate to severe" is `"severe"`).
+- `severity`: `"mild"`, `"moderate"` or `"severe"` as the post describes it now; `"resolved"` only
+  when the author says it is gone ("my POTS went away", "I've recovered"), not because they tell of it
+  in the past tense ("I had shingles in 2019" and "when I started getting PEM" are `null`); `null` when
+  the post doesn't say. A phrase naming several levels takes the worst ("moderate to severe" is `"severe"`).
 - Not the author's: someone else's condition ("my mom has MS"), one they only ask or wonder about
-  ("could this be POTS?"), and a covid infection itself (long covid is a condition).
+  ("could this be POTS?"), and a covid infection itself or its acute symptoms ("fever for two days
+  when I caught covid"; long covid is a condition).
 - Only a named diagnosis or a named symptom is a condition. A vague self-assessment is not: "I feel
   like I have some permanent damage done to my nerves", "something is wrong with my gut", "I cannot
   use my brain as I did before" and "needing more naps" are no condition.
@@ -189,10 +204,10 @@ only finds candidates, and a quota, 60% dev and 40% test by `split_of`, so an au
 both splits:
 
 ```bash
-uv run python src/demographics_testset.py curate --db reddit_2026-06-13.db --testset data/demographics_testset
-# pick from data/demographics_testset/candidates/<case>.jsonl into curation.jsonl:
+uv run python src/demographics_testset.py curate --db reddit_2026-06-13.db
+# pick from <testset>/candidates/<case>.jsonl into curation.jsonl:
 #   {"post_id", "case", "rationale", "picked_by"}, one line per pick
-uv run python src/demographics_testset.py add-curated --testset data/demographics_testset
+uv run python src/demographics_testset.py add-curated
 ```
 
 `curate` writes, per case and split, three times the quota of matching items not already in the set,
@@ -257,8 +272,8 @@ sets of `canonical_condition` names) with its Wilson interval, and Cohen's kappa
 field is stated. A field the second labeling didn't cover isn't compared.
 
 ```bash
-uv run python src/demographics_testset.py agree --testset data/demographics_testset \
-  --second data/demographics_testset/labeling/second_conditions/second_labels.jsonl
+uv run python src/demographics_testset.py agree \
+  --second "${PATIENTPUNK_DATA:-../PatientPunk_data}/demographics_testset/labeling/second_conditions/second_labels.jsonl"
 ```
 
 | field | n | agree (95% CI) | kappa, stated |
