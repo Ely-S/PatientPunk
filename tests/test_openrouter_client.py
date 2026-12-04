@@ -37,6 +37,7 @@ def test_openrouter_adapter_contract(monkeypatch):
             delta=SimpleNamespace(content="ok"), finish_reason="length",
         )]),
     ])
+    monkeypatch.setattr(utilities, "LLM_PROVIDER", "openrouter")
     monkeypatch.setattr(utilities, "_REASONING_OFF", True)
     client = utilities._ORClient(backend)
 
@@ -61,6 +62,18 @@ def test_openrouter_adapter_contract(monkeypatch):
     )
     assert message.content[0].text == "ok"
     assert message.stop_reason == "max_tokens"
+
+
+def test_cache_key_follows_the_request_options(monkeypatch):
+    request = {"provider": "openrouter", "model": "m", "system": "s", "prompt": "p", "temperature": 0.0, "max_tokens": 10}
+    monkeypatch.setattr(utilities, "LLM_PROVIDER", "openrouter")
+
+    def key(reasoning_off):
+        monkeypatch.setattr(utilities, "_REASONING_OFF", reasoning_off)
+        return llm_cache.make_key(**request, options=utilities._request_options())
+
+    assert key(True) == key(True) != key(False)
+    assert llm_cache.make_key(**request) not in (key(True), key(False))  # entries from before options were keyed
 
 
 @pytest.mark.parametrize(

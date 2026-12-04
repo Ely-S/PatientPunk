@@ -165,6 +165,18 @@ _REASONING_OFF = os.environ.get("LLM_REASONING", "").strip().lower() not in ("1"
 LLM_REASONING_MODE = "not_applicable" if LLM_PROVIDER != "openrouter" else "disabled" if _REASONING_OFF else "provider_default"
 
 
+def _request_options() -> dict | None:
+    """OpenRouter request fields beyond model, messages, temperature and max_tokens. The request
+    and its cache key both use this, so a field that changes the reply always changes the key.
+    None off OpenRouter, so those keys stay as they were."""
+    if LLM_PROVIDER != "openrouter":
+        return None
+    options = {}
+    if _REASONING_OFF:
+        options["reasoning"] = {"effort": "none"}
+    return options
+
+
 class _ORStream:
 
     def __init__(self, client, **kwargs) -> None:
@@ -215,9 +227,7 @@ class _ORMessages:
                temperature=0.0, extra_body=None, **_ignored):
         oai = ([{"role": "system", "content": system}] if system else []) + [
             {"role": m["role"], "content": m["content"]} for m in messages]
-        body = dict(extra_body or {})
-        if _REASONING_OFF:
-            body.setdefault("reasoning", {"effort": "none"})
+        body = {**(_request_options() or {}), **(extra_body or {})}
         return _ORStream(self._client, model=model, messages=oai,
                          max_tokens=max_tokens, temperature=temperature,
                          extra_body=body)
@@ -387,7 +397,8 @@ def llm_call(
 
     def _cached_request(budget: int) -> str:
         return cached_completion(
-            provider=LLM_PROVIDER + ("+reasoning" if LLM_REASONING_MODE == "provider_default" else ""),
+            provider=LLM_PROVIDER,
+            options=_request_options(),
             model=model,
             system=system,
             prompt=prompt,
