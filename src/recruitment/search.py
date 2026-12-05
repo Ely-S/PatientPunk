@@ -12,7 +12,7 @@ from datetime import UTC, date, datetime
 from typing import Literal
 
 from patientpunk.conditions import canonical_condition
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from import_posts import DELETED_USER_ID
 from resolve_demographics import canonical_place, normalize_sex, stated_age
@@ -41,6 +41,11 @@ class Criteria(BaseModel):
     include_unknown: bool = False     # keep people whose age, sex or place isn't known when filtering on it
     include_deceased: bool = False
     include_minor_authors: bool = False
+
+    @field_validator("conditions", "treatments", "keywords")
+    @classmethod
+    def _no_blank_terms(cls, terms: list[str]) -> list[str]:
+        return [term.strip() for term in terms if term.strip()]  # "" would match every post and name
 
     @model_validator(mode="after")
     def _ages_in_order(self) -> "Criteria":

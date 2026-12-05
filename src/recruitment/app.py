@@ -121,9 +121,10 @@ def people_table(people: list[Person]) -> pd.DataFrame:
 
 
 def show_person(person: Person) -> None:
-    who = "the author" if person.role == "patient" else f"the author's {person.relation or 'patient'}"
+    who = {"patient": " The patient is the author.",
+           "carer": f" The patient is the author's {person.relation or 'relative'}."}.get(person.role, "")
     st.subheader(f"Person {person.person_id[:10]}")
-    st.caption(f"{ROLE_LABELS[person.role][:-1] if person.role != 'unclear' else 'Role unclear'}. The patient is {who}. "
+    st.caption(f"{ROLE_LABELS[person.role][:-1] if person.role != 'unclear' else 'Role unclear'}.{who} "
                f"{person.posts} post{'' if person.posts == 1 else 's'}, last active {person.last_active}.")
     facts = pd.DataFrame([{
         "What": FIELD_LABELS.get(f.field, f.field), "Value": f.value, "Detail": f.detail or "",

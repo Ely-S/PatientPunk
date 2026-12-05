@@ -109,6 +109,7 @@ def run_patient_roles(conn: sqlite3.Connection) -> dict:
             counts["posts_failed"] += 1
             continue
         conn.execute("INSERT INTO post_runs (run_id, post_id) VALUES (?, ?)", (run_id, post_id))
+        # parse_conditions keeps one entry per canonical name, so (post_id, field, value) can't repeat.
         conn.executemany("INSERT INTO patient_claims (run_id, post_id, field, value, evidence) VALUES (?, ?, ?, ?, ?)",
                          [(run_id, post_id, *claim) for claim in claims])
         counts["posts_read"] += 1

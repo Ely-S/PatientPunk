@@ -208,7 +208,7 @@ def test_an_activity_window_counts_back_from_the_newest_post(conn):
 
 
 def test_a_keyword_finds_posts_and_shows_the_words_around_it(conn):
-    result = search(conn, load_people(conn), Criteria(keywords=["stage iv"]))
+    result = search(conn, load_people(conn), Criteria(keywords=["stage iv ", " "]))  # a blank term would match everyone
     [person] = result.people
     [hit] = [f for f in person.facts if f.field == "keyword"]
     assert person.person_id == "patient" and "Stage IV" in hit.quote

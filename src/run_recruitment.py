@@ -92,7 +92,7 @@ def search(
         result = run_search(conn, load_people(conn), criteria)
     funnel = Table("Criterion", "People left", title=f"r/{subreddit}")
     for label, left in result.funnel:
-        funnel.add_row(label, str(left))
+        funnel.add_row(escape(label), str(left))  # labels quote the criteria as typed
     console.print(funnel)
     people = Table("Person", "Patient", "Age", "Sex", "Lives in", "Conditions", "Treatments", "Newest post")
     for p in result.people[:20]:
