@@ -127,6 +127,25 @@ def test_put_get_roundtrip(tmp_path, monkeypatch):
     assert "response_text" in data
 
 
+@pytest.mark.parametrize(("locked_for", "cached"), [(2, True), (99, False)])
+def test_put_retries_a_locked_rename_and_never_raises(tmp_path, monkeypatch, locked_for, cached):
+    """Windows: a scanner holding the new file makes the rename fail with PermissionError."""
+    attempts = []
+    rename = Path.replace
+
+    def replace(self, target):
+        attempts.append(target)
+        if len(attempts) <= locked_for:
+            raise PermissionError(5, "Access is denied")
+        return rename(self, target)
+
+    monkeypatch.setattr(Path, "replace", replace)
+    monkeypatch.setattr(cache.time, "sleep", lambda seconds: None)
+    path = tmp_path / "entry.json"
+    cache.put(path, key="k", provider="p", model="m", temperature=0.0, max_tokens=1, response_text="reply")
+    assert (cache.get(path) == "reply") is cached
+
+
 def test_cached_completion_hit_skips_call(tmp_path, monkeypatch):
     monkeypatch.setenv("LLM_CACHE_DIR", str(tmp_path))
     cache.set_cache_enabled(True)
