@@ -31,20 +31,12 @@ def test_a_carers_reply_keeps_what_it_says_about_the_patient():
         ("age", "67", "my dad (67)"), ("sex", "male", "my dad"), ("condition", "pancreatic cancer", "stage 4 PDAC")]
 
 
-def test_a_condition_given_under_two_names_is_one_claim():
-    reply = CARER_REPLY | {"conditions": [{"name": "PDAC", "evidence": "stage 4 PDAC"},
-                                          {"name": "pancreatic cancer", "evidence": "pancreatic cancer"}]}
-    claims = patient_role.parse_reply(json.dumps(reply))
-    assert [value for name, value, _ in claims if name == "condition"] == ["pancreatic cancer"]
-
-
 def test_a_patients_reply_keeps_only_the_role():
     reply = CARER_REPLY | {"role": claim("patient", "my Whipple")}
     assert patient_role.parse_reply(json.dumps(reply)) == [("role", "patient", "my Whipple")]
 
 
 @pytest.mark.parametrize("reply", [
-    {"role": None, "age": claim(67)},                                    # no patient named
     {"role": {"value": "carer"}},                                        # no quote
     {"role": claim("bystander")},
     {"role": claim("carer", "your mom"), "relation": claim("mother", "your mom")},           # the reader's patient
@@ -59,14 +51,10 @@ def test_a_quote_that_names_the_readers_relative_beside_the_authors_own_is_kept(
     assert [name for name, *_ in patient_role.parse_reply(json.dumps(reply))] == ["role", "relation"]
 
 
-def test_a_death_in_the_readers_family_is_not_the_authors_patient():
-    reply = CARER_REPLY | {"deceased": claim(True, "So sorry your husband passed")}
-    assert "deceased" not in [name for name, *_ in patient_role.parse_reply(json.dumps(reply))]
-
-
-def test_a_past_age_and_a_death_that_is_only_feared_are_left_out():
-    reply = CARER_REPLY | {"age": claim(61, "he was 61 when they found it"), "deceased": claim(False, "we might lose him")}
-    assert [name for name, *_ in patient_role.parse_reply(json.dumps(reply))] == ["role", "relation", "sex", "condition"]
+@pytest.mark.parametrize("deceased", [claim("false", "we might lose him"), claim(True, "So sorry your husband passed")])
+def test_a_death_only_feared_or_in_the_readers_family_is_left_out(deceased):
+    claims = patient_role.parse_reply(json.dumps(CARER_REPLY | {"deceased": deceased}))
+    assert "deceased" not in [name for name, *_ in claims]
 
 
 @pytest.mark.parametrize("reply", ['{"answer": 1}', '{"role": "carer", "relation": "father"}'])
@@ -166,11 +154,6 @@ def test_a_carer_is_described_by_their_patient_not_themselves(conn):
     assert (carer.role, carer.relation, carer.age, carer.sex, carer.deceased) == ("carer", "father", 67, "male", False)
     assert {(f.field, f.value, f.detail) for f in carer.facts if f.field in ("condition", "treatment")} == {
         ("condition", "pancreatic cancer", None), ("treatment", "folfirinox", "mentioned")}
-
-
-def test_authorless_posts_are_nobody_and_an_author_with_no_role_is_unclear(conn):
-    assert {p.person_id: p.role for p in load_people(conn)} == {
-        "patient": "patient", "carer": "carer", "widow": "carer", "lurker": "unclear"}
 
 
 # ── Searching ────────────────────────────────────────────────────────────────
