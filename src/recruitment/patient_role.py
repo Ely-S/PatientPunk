@@ -7,6 +7,7 @@ answers in patient_claims (schema.sql), reusing the demographics step's reply ch
 worker pool. A post is read once: a failed read leaves no post_runs row, so the next run retries it.
 """
 import hashlib
+import re
 import sqlite3
 import time
 from importlib import resources
@@ -40,6 +41,13 @@ def _quoted(item: object) -> tuple[str, str] | None:
     return (value, item["evidence"].strip()) if value else None
 
 
+def _anothers(quote: str) -> bool:
+    """Whether a quote names the patient of the person being replied to ("your mom"), not one of the
+    author's own ("my mom is your dad's age"). The model reads about one in 40 of these as the author's."""
+    return (re.search(r"\byours?\b", quote, re.IGNORECASE) is not None
+            and re.search(r"\b(i|my|our|we)\b", quote, re.IGNORECASE) is None)
+
+
 def parse_reply(raw: str, text: str = "") -> list[tuple[str, str, str]]:
     """(field, value, evidence) claims from a reply; none when the post states no role. Only a
     carer's reply keeps the rest (a patient's own details belong to the demographics step), with
@@ -47,12 +55,16 @@ def parse_reply(raw: str, text: str = "") -> list[tuple[str, str, str]]:
     result = parse_json_object(raw)
     if "role" not in result:
         raise LLMParseError("Expected a patient-role JSON object")
+    if result["role"] in ("patient", "carer"):
+        raise LLMParseError("A role without its quote")  # asked again: dropping it would lose a known patient
     role = _quoted(result["role"])
-    if role is None or role[0] not in ("patient", "carer"):
+    if role is None or role[0] not in ("patient", "carer") or _anothers(role[1]):
         return []
     claims = [("role", *role)]
     if role[0] == "carer":
         if relation := _quoted(result.get("relation")):
+            if _anothers(relation[1]):
+                return []
             claims.append(("relation", *relation))
         if (deceased := _quoted(result.get("deceased"))) and deceased[0] == "true":
             claims.append(("deceased", *deceased))

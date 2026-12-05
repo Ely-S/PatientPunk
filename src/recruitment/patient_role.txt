@@ -7,9 +7,11 @@ null, or {"value": ..., "evidence": "<the shortest exact quote from the post tha
 - role: "patient" when the author says they have or had the illness themselves ("I was diagnosed
   in May", "my Whipple", "my oncologist says"). "carer" when the author writes about a specific
   person they know who has or had it ("my dad was diagnosed", "my wife starts chemo Monday").
-  null when the post names no patient: general advice, a question about the illness in general,
-  thanks or sympathy for another commenter. Also null when the illness is only feared or being
-  tested for ("worried about these symptoms", "waiting on my CT results").
+  null when the post names no patient of the author's own: general advice, a question about the
+  illness in general, thanks or sympathy, and anything said about the patient of the person being
+  replied to ("I hope your father gets home", "your mom's markers", "he should ask about a
+  stent"). Also null when the illness is only feared or being tested for ("worried about these
+  symptoms", "waiting on my CT results", "the scan found nothing").
 - relation: for a carer, who the patient is to the author, as one lower-case word: "father",
   "mother", "husband", "wife", "partner", "son", "daughter", "brother", "sister", "grandfather",
   "grandmother", "friend", or "other". null for a patient.
@@ -21,6 +23,16 @@ null, or {"value": ..., "evidence": "<the shortest exact quote from the post tha
 - conditions: for a carer, a list, [] when there are none, of the illnesses the patient has or
   had, each {"name": ..., "evidence": "<quote>"}. Use the common name ("pancreatic cancer",
   "diabetes"), without its stage. [] for a patient.
+
+Three complete replies. For "My dad (67) was diagnosed with stage 4 pancreatic cancer in May":
+{"role": {"value": "carer", "evidence": "My dad"}, "relation": {"value": "father", "evidence": "My dad"},
+ "deceased": null, "age": {"value": 67, "evidence": "My dad (67)"}, "sex": {"value": "male", "evidence": "My dad"},
+ "conditions": [{"name": "pancreatic cancer", "evidence": "stage 4 pancreatic cancer"}]}
+For "I had my Whipple in March and start chemo next week":
+{"role": {"value": "patient", "evidence": "I had my Whipple"}, "relation": null, "deceased": null,
+ "age": null, "sex": null, "conditions": []}
+For "So sorry about your dad. Ask his oncologist about a nerve block, it helped many people here":
+{"role": null, "relation": null, "deceased": null, "age": null, "sex": null, "conditions": []}
 
 For a patient, the author's own age, sex and conditions are read in another step: leave age and
 sex null and conditions []. An author who has the illness and also writes about someone else is a

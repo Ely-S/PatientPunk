@@ -40,9 +40,16 @@ def test_a_patients_reply_keeps_only_the_role():
     {"role": None, "age": claim(67)},                                    # no patient named
     {"role": {"value": "carer"}},                                        # no quote
     {"role": claim("bystander")},
+    {"role": claim("carer", "your mom"), "relation": claim("mother", "your mom")},           # the reader's patient
+    {"role": claim("carer", "as a caregiver"), "relation": claim("grandfather", "your Grandfather")},
 ])
 def test_a_reply_without_a_quoted_role_states_nothing(reply):
     assert patient_role.parse_reply(json.dumps(reply)) == []
+
+
+def test_a_quote_that_names_the_readers_relative_beside_the_authors_own_is_kept():
+    reply = {"role": claim("carer", "My mom is close to your dad's age"), "relation": claim("mother", "My mom")}
+    assert [name for name, *_ in patient_role.parse_reply(json.dumps(reply))] == ["role", "relation"]
 
 
 def test_a_past_age_and_a_death_that_is_only_feared_are_left_out():
@@ -50,9 +57,10 @@ def test_a_past_age_and_a_death_that_is_only_feared_are_left_out():
     assert [name for name, *_ in patient_role.parse_reply(json.dumps(reply))] == ["role", "relation", "sex", "condition"]
 
 
-def test_a_reply_that_is_not_the_expected_object_raises():
+@pytest.mark.parametrize("reply", ['{"answer": 1}', '{"role": "carer", "relation": "father"}'])
+def test_a_reply_without_the_expected_fields_or_with_an_unquoted_role_is_asked_again(reply):
     with pytest.raises(LLMParseError):
-        patient_role.parse_reply('{"answer": 1}')
+        patient_role.parse_reply(reply)
 
 
 def test_the_prompt_asks_for_every_field_the_parser_reads():
