@@ -149,7 +149,9 @@ def test_openrouter_http_content_filter_fails_the_item(monkeypatch):
 
 @pytest.mark.parametrize(
     ("message", "transient"),
-    [("provider_unavailable: upstream overloaded", True), ("something else broke", False)],
+    [("provider_unavailable: upstream overloaded", True),
+     ("Upstream error from Ionstream: litellm.InternalServerError: The model is repeating the same chunk", True),
+     ("something else broke", False)],
 )
 def test_openrouter_in_band_errors_are_transient_only_when_the_provider_says_so(message, transient):
     request = httpx.Request("POST", "https://openrouter.ai/api/v1/chat/completions")
