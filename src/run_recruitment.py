@@ -90,7 +90,7 @@ def search(
     people = Table("Person", "Patient", "Age", "Sex", "Lives in", "Conditions", "Treatments", "Newest post")
     for p in result.people[:20]:
         named = {kind: ", ".join(f.value for f in p.facts if f.field == kind) for kind in ("condition", "treatment")}
-        people.add_row(p.person_id[:10], p.relation or p.role, f"{p.age:g}" if p.age else "", p.sex, p.location,
+        people.add_row(p.person_id[:10], p.relation or p.role, "" if p.age is None else f"{p.age:g}", p.sex, p.location,
                        named["condition"], named["treatment"], p.url)
     console.print(people)
     if out:

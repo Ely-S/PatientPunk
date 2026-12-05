@@ -5,6 +5,7 @@
 import sqlite3
 import sys
 from collections import Counter
+from contextlib import closing
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -25,16 +26,16 @@ FIELD_LABELS = {
 }
 
 
-@st.cache_resource(show_spinner="Loading the database")
-def open_study(subreddit: str):
-    """(connection, people, corpus summary) for a community, loaded once per server."""
-    conn = sqlite3.connect(study_dir(subreddit) / "recruitment.db", check_same_thread=False)
-    posts, first, last = conn.execute("SELECT COUNT(*), MIN(post_date), MAX(post_date) FROM posts").fetchone()
-    model = conn.execute("SELECT json_extract(config, '$.model') FROM extraction_runs "
-                         "WHERE extraction_type = 'demographics' ORDER BY run_id DESC").fetchone()
-    day = lambda seconds: datetime.fromtimestamp(seconds, UTC).strftime("%d %b %Y")
-    summary = f"{posts:,} posts and comments, {day(first)} to {day(last)}, read by {model[0] if model else 'no model yet'}"
-    return conn, load_people(conn), summary
+@st.cache_resource(show_spinner="Loading the database", max_entries=2)
+def load_study(db_path: Path, modified: float) -> tuple[list[Person], str]:
+    """(people, corpus summary) for a database, loaded again when the file changes."""
+    with closing(sqlite3.connect(db_path)) as conn:
+        posts, first, last = conn.execute("SELECT COUNT(*), MIN(post_date), MAX(post_date) FROM posts").fetchone()
+        model = conn.execute("SELECT json_extract(config, '$.model') FROM extraction_runs "
+                             "WHERE extraction_type = 'demographics' ORDER BY run_id DESC").fetchone()
+        day = lambda seconds: datetime.fromtimestamp(seconds, UTC).strftime("%d %b %Y") if seconds else "?"
+        summary = f"{posts:,} posts and comments, {day(first)} to {day(last)}, read by {model[0] if model else 'no model yet'}"
+        return load_people(conn), summary
 
 
 def common(people: list[Person], kind: str, top: int = 60) -> list[str]:
@@ -137,11 +138,13 @@ def show_person(person: Person) -> None:
 def main() -> None:
     st.set_page_config(page_title="Trial recruitment search", page_icon=":material/person_search:", layout="wide")
     subreddit = sys.argv[1] if len(sys.argv) > 1 else "pancreaticcancer"
-    if not (study_dir(subreddit) / "recruitment.db").exists():
+    db_path = study_dir(subreddit) / "recruitment.db"
+    if not db_path.exists():
         st.error(f"No database for r/{subreddit} yet. Run: python src/run_recruitment.py build {subreddit}")
         st.stop()
-    conn, people, summary = open_study(subreddit)
-    result = search(conn, people, criteria_form(people))
+    people, summary = load_study(db_path, db_path.stat().st_mtime)
+    with closing(sqlite3.connect(db_path)) as conn:
+        result = search(conn, people, criteria_form(people))
 
     st.title("Trial recruitment search")
     st.caption(f"r/{subreddit}: {summary}.")

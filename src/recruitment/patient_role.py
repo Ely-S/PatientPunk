@@ -76,6 +76,8 @@ def parse_reply(raw: str, text: str = "") -> list[tuple[str, str, str]]:
 
 
 def read_post(client, text: str) -> list[tuple[str, str, str]]:
+    if not text:
+        return []  # a removed or empty post: recorded as read, with no model call
     try:
         return demographics._ask(client, PROMPT + wrap_untrusted_text(text), lambda raw: parse_reply(raw, text))
     except LLMContentFilteredError:
@@ -90,7 +92,7 @@ def run_patient_roles(conn: sqlite3.Connection) -> dict:
         "max_reply_tokens": demographics.MAX_REPLY_TOKENS, "temperatures": demographics.TEMPERATURES,
     }, commit_hash=get_git_commit())
     counts = {"run_id": run_id, "posts_read": 0, "posts_failed": 0, "claims": 0}
-    jobs = ((post_id, text) for post_id, title, body in posts if (text := demographics._post_text(title, body)))
+    jobs = ((post_id, demographics._post_text(title, body)) for post_id, title, body in posts)
     for post_id, claims in demographics._in_parallel(get_client(), jobs, read_post):
         if claims is None:
             counts["posts_failed"] += 1

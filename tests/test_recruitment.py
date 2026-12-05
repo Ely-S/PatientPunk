@@ -31,6 +31,13 @@ def test_a_carers_reply_keeps_what_it_says_about_the_patient():
         ("age", "67", "my dad (67)"), ("sex", "male", "my dad"), ("condition", "pancreatic cancer", "stage 4 PDAC")]
 
 
+def test_a_condition_given_under_two_names_is_one_claim():
+    reply = CARER_REPLY | {"conditions": [{"name": "PDAC", "evidence": "stage 4 PDAC"},
+                                          {"name": "pancreatic cancer", "evidence": "pancreatic cancer"}]}
+    claims = patient_role.parse_reply(json.dumps(reply))
+    assert [value for name, value, _ in claims if name == "condition"] == ["pancreatic cancer"]
+
+
 def test_a_patients_reply_keeps_only_the_role():
     reply = CARER_REPLY | {"role": claim("patient", "my Whipple")}
     assert patient_role.parse_reply(json.dumps(reply)) == [("role", "patient", "my Whipple")]

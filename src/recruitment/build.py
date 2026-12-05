@@ -2,7 +2,7 @@
 
 Imports the corpus, then runs the demographics step, the patient-role step and the treatment
 pipeline. Each stage skips what an earlier run already did, so a stopped build is run again, not
-started over.
+started over, and a build after a later fetch reads only the new posts.
 """
 import json
 import sqlite3
@@ -60,18 +60,16 @@ def plan(db_path: Path, conn: sqlite3.Connection) -> dict:
 
 
 def build(subreddit: str, dry_run: bool = False) -> dict:
-    """Build (or finish building) the subreddit's database. With ``dry_run`` only import the
-    corpus and return the plan, with no model call."""
+    """Build (or finish building) the subreddit's database, or add a later fetch's new posts to
+    it. With ``dry_run`` only import the corpus and return the plan, with no model call."""
     folder = study_dir(subreddit)
     db_path = folder / DATABASE
     with closing(open_database(db_path)) as conn:
-        if not conn.execute("SELECT 1 FROM posts LIMIT 1").fetchone():
-            # A reply to a comment older than the fetched window has no parent row. The importer
-            # clears such parents itself, which it can only reach with foreign keys off.
-            conn.execute("PRAGMA foreign_keys = OFF")
-            import_reddit_posts(conn, folder / CORPUS, subreddit)
-        if not conn.execute("SELECT 1 FROM posts WHERE metadata IS NOT NULL LIMIT 1").fetchone():
-            _load_links(conn, json.loads((folder / CORPUS).read_text(encoding="utf-8")))
+        # A reply to a comment older than the fetched window has no parent row. The importer
+        # clears such parents itself, which it can only reach with foreign keys off.
+        conn.execute("PRAGMA foreign_keys = OFF")
+        import_reddit_posts(conn, folder / CORPUS, subreddit)  # skips the posts it already has
+        _load_links(conn, json.loads((folder / CORPUS).read_text(encoding="utf-8")))
         if dry_run:
             return plan(db_path, conn)
     counts = {"demographics": run_demographics(db_path)}

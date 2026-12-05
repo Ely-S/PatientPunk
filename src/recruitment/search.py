@@ -168,7 +168,7 @@ def search(conn: sqlite3.Connection, people: list[Person], criteria: Criteria) -
     low, high = c.age_min or 0, c.age_max if c.age_max is not None else 200
 
     def known(value, ok) -> bool:
-        return c.include_unknown if not value else ok(value)
+        return c.include_unknown if value in (None, "") else ok(value)
 
     def in_place(p: Person) -> bool:
         own_country, _, own_state = (p.location or "").casefold().partition(" / ")
