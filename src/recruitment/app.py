@@ -189,8 +189,9 @@ def main() -> None:
     left.download_button("Download list (CSV)", table.to_csv(index=False), f"{subreddit}_matches.csv", "text/csv")
     right.download_button("Download quotes (JSON)", result.model_dump_json(indent=2), f"{subreddit}_matches.json",
                           "application/json")
-    if chosen.selection.rows:
-        show_person(result.people[chosen.selection.rows[0]])
+    rows = chosen.selection.rows
+    if rows and rows[0] < len(result.people):  # a row picked in an earlier, longer result may still be selected
+        show_person(result.people[rows[0]])
 
 
 main()

@@ -91,7 +91,7 @@ _OWN = f"""
     FROM treatment_reports r JOIN posts p ON p.post_id = r.post_id JOIN treatment t ON t.id = r.drug_id
     ORDER BY 7"""
 _MENTIONS = f"""
-    SELECT p.user_id, 'treatment', t.canonical_name, 'mentioned', NULL, {_URL}
+    SELECT p.user_id, m.post_id, 'treatment', t.canonical_name, 'mentioned', NULL, {_URL}
     FROM treatment_mentions m JOIN posts p ON p.post_id = m.post_id JOIN treatment t ON t.id = m.drug_id
     ORDER BY p.post_date"""
 _PATIENT = f"""
@@ -136,9 +136,11 @@ def load_people(conn: sqlite3.Connection) -> list[Person]:
             (DELETED_USER_ID,)):
         role, about = _patient(patient_claims[user])
         age, sex, location, city, minor = profiles.get(user, (None,) * 5)
-        rows = mentions[user] + own[user]
+        rows = [row[1:] for row in mentions[user]] + own[user]
         if role == "carer":  # the author's own age, sex, conditions and use aren't the patient's
-            rows = mentions[user] + [row for row in own[user] if row[0] in ("country", "state", "city")]
+            others = {c[0] for c in patient_claims[user]} - {c[0] for c in about}  # posts about someone else
+            rows = ([row[1:] for row in mentions[user] if row[0] not in others]
+                    + [row for row in own[user] if row[0] in ("country", "state", "city")])
             stated = {name: value for _, name, value, *_ in about}
             age = stated_age(stated["age"])[0] if "age" in stated else None
             sex = normalize_sex(stated["sex"]) if "sex" in stated else None
@@ -198,7 +200,7 @@ def search(conn: sqlite3.Connection, people: list[Person], criteria: Criteria) -
         (True, f"Role: {' or '.join(sorted(c.roles))}", lambda p: p.role in c.roles),
         (not c.include_deceased, "Patient not reported to have died", lambda p: not p.deceased),
         (not c.include_minor_authors, "Author not under 18", lambda p: not p.minor_author),
-        (c.active_within_days, f"Posted in the last {c.active_within_days} days of the data",
+        (c.active_within_days is not None, f"Posted in the last {c.active_within_days} days of the data",
          lambda p: p.last_active and (newest - p.last_active).days <= c.active_within_days),
         (c.age_min is not None or c.age_max is not None, f"Age {low:g} to {high:g}",
          lambda p: known(p.age, lambda age: low <= age <= high)),

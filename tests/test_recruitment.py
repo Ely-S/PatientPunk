@@ -129,10 +129,11 @@ def conn(tmp_path):
         conn.execute("INSERT INTO user_profiles (user_id, run_id, age, sex, location) VALUES"
                      " ('patient', 1, 58, 'female', 'United States / Texas'), ('carer', 1, 34, NULL, NULL)")
         conn.executemany("INSERT INTO patient_claims VALUES (1, ?, ?, ?, ?)", PATIENT_CLAIMS)
-        conn.executemany("INSERT INTO treatment (id, canonical_name) VALUES (?, ?)", [(1, "gemcitabine"), (2, "folfirinox")])
+        conn.executemany("INSERT INTO treatment (id, canonical_name) VALUES (?, ?)", [(1, "gemcitabine"), (2, "folfirinox"), (3, "metformin")])
         conn.execute("INSERT INTO treatment_reports (run_id, post_id, user_id, drug_id, sentiment, signal_strength)"
                      " VALUES (1, 'p1', 'patient', 1, 'positive', 'strong')")
-        _load_mentions(conn, [{"id": "p1", "drugs_direct": ["Gemcitabine"]}, {"id": "c1", "drugs_direct": ["folfirinox"]}])
+        _load_mentions(conn, [{"id": "p1", "drugs_direct": ["gemcitabine"]}, {"id": "c1", "drugs_direct": ["folfirinox"]},
+                              {"id": "c3", "drugs_direct": ["metformin"]}])
         _load_links(conn, [{"post_id": "p1", "url": "https://reddit.com/r/test/comments/p1/title/", "comments": [
             {"comment_id": "t1_c1"}]}])
         yield conn
@@ -197,6 +198,13 @@ def test_conditions_and_treatments_match_names_at_the_start_of_a_word(conn):
     assert found(conn, treatments=["gemcitabine", "folfirinox"]) == ["carer", "patient"]
     assert found(conn, treatments=["gemcitabine", "folfirinox"], any_treatment=False) == []
     assert found(conn, treatments=["folfirinox"], reported_use_only=True) == []
+    assert found(conn, treatments=["metformin"]) == []  # named only in the post about the carer's mother
+
+
+def test_an_activity_window_counts_back_from_the_newest_post(conn):
+    everyone = {"roles": {"patient", "carer", "unclear"}, "include_deceased": True}
+    assert found(conn, active_within_days=2, **everyone) == ["carer", "lurker", "widow"]
+    assert found(conn, active_within_days=0, **everyone) == ["lurker"]  # the newest day only, not no filter
 
 
 def test_a_keyword_finds_posts_and_shows_the_words_around_it(conn):

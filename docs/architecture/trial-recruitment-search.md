@@ -36,7 +36,8 @@ deliberately ignores other people.
 5. **Treatments carry how they are known.** `reported` means the author described their own use
    (a `treatment_reports` row). `mentioned` means any post of theirs names the drug, advice to
    someone else included. A carer's treatments are always `mentioned`, because the treatment
-   pipeline records only the author's own use.
+   pipeline records only the author's own use, and leave out posts about another relative or
+   written as a patient.
 
 6. **Authors stay hashed; evidence is linked.** Usernames are hashed at fetch. Each value keeps the
    quote it was read from and the URL of that post (in `posts.metadata`), so a reviewer can check
