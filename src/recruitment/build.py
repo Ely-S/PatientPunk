@@ -14,12 +14,11 @@ from patientpunk.db import init_db
 
 from extract_demographics_conditions import run_demographics
 from import_posts import DELETED_USER_ID, import_reddit_posts
-from recruitment import study_dir
+from recruitment import DATABASE, study_dir
 from recruitment.patient_role import PROMPT, UNREAD_POSTS, run_patient_roles
 from run_sentiment_pipeline import run_pipeline
 from utilities import CANONICALIZED_MENTIONS, PipelineConfig, get_client
 
-DATABASE = "recruitment.db"
 CORPUS = "corpus.json"
 
 

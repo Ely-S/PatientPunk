@@ -141,9 +141,11 @@ def test_put_retries_a_locked_rename_and_never_raises(tmp_path, monkeypatch, loc
 
     monkeypatch.setattr(Path, "replace", replace)
     monkeypatch.setattr(cache.time, "sleep", lambda seconds: None)
+    monkeypatch.setenv("LLM_CACHE_DIR", str(tmp_path))  # the warning goes to the cache's own log
     path = tmp_path / "entry.json"
     cache.put(path, key="k", provider="p", model="m", temperature=0.0, max_tokens=1, response_text="reply")
     assert (cache.get(path) == "reply") is cached
+    assert not list(tmp_path.glob("*.tmp"))
 
 
 def test_cached_completion_hit_skips_call(tmp_path, monkeypatch):

@@ -21,7 +21,7 @@ from rich.table import Table
 
 sys.path.insert(0, str(Path(__file__).parent))
 
-from recruitment import study_dir
+from recruitment import DATABASE, study_dir
 
 app = typer.Typer(add_completion=False, no_args_is_help=True, help=__doc__.splitlines()[0])
 console = Console()
@@ -81,7 +81,7 @@ def search(
     criteria = Criteria(age_min=age_min, age_max=age_max, sexes=sex or [], country=country, state=state, city=city,
                         conditions=condition or [], treatments=treatment or [], keywords=keyword or [],
                         include_unknown=include_unknown)
-    with closing(sqlite3.connect(_existing(study_dir(subreddit) / "recruitment.db", f"Run: build {subreddit}"))) as conn:
+    with closing(sqlite3.connect(_existing(study_dir(subreddit) / DATABASE, f"Run: build {subreddit}"))) as conn:
         result = run_search(conn, load_people(conn), criteria)
     funnel = Table("Criterion", "People left", title=f"r/{subreddit}")
     for label, left in result.funnel:

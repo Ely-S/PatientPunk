@@ -8,6 +8,8 @@ line and app.py the web page. See docs/architecture/trial-recruitment-search.md.
 import os
 from pathlib import Path
 
+DATABASE = "recruitment.db"
+
 
 def study_dir(subreddit: str) -> Path:
     """Where one community's corpus and database live: outside the checkout (AGENTS.md)."""

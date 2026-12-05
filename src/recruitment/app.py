@@ -15,7 +15,7 @@ import streamlit as st
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from recruitment import study_dir
+from recruitment import DATABASE, study_dir
 from recruitment.search import Criteria, Person, load_people, search
 
 ROLE_LABELS = {"patient": "Patients", "carer": "Carers", "unclear": "Role unclear"}
@@ -138,7 +138,7 @@ def show_person(person: Person) -> None:
 def main() -> None:
     st.set_page_config(page_title="Trial recruitment search", page_icon=":material/person_search:", layout="wide")
     subreddit = sys.argv[1] if len(sys.argv) > 1 else "pancreaticcancer"
-    db_path = study_dir(subreddit) / "recruitment.db"
+    db_path = study_dir(subreddit) / DATABASE
     if not db_path.exists():
         st.error(f"No database for r/{subreddit} yet. Run: python src/run_recruitment.py build {subreddit}")
         st.stop()
@@ -187,7 +187,9 @@ def main() -> None:
                        "Conditions": st.column_config.TextColumn(width="medium"),
                        "Treatments": st.column_config.TextColumn(width="medium")})
     left, right, _ = st.columns([2, 2, 5])
-    left.download_button("Download list (CSV)", table.to_csv(index=False), f"{subreddit}_matches.csv", "text/csv")
+    # Post text can start like a formula; quoted, a spreadsheet shows the cell instead of running it.
+    safe = table.map(lambda cell: f"'{cell}" if isinstance(cell, str) and cell.startswith(("=", "+", "-", "@")) else cell)
+    left.download_button("Download list (CSV)", safe.to_csv(index=False), f"{subreddit}_matches.csv", "text/csv")
     right.download_button("Download quotes (JSON)", result.model_dump_json(indent=2), f"{subreddit}_matches.json",
                           "application/json")
     if chosen.selection.rows:
