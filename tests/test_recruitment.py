@@ -269,6 +269,12 @@ def test_fetch_stops_with_an_error_when_a_listing_cannot_move_on(monkeypatch):
         fetch._listing("posts/search", "test", 1000, 2000)
 
 
+@pytest.mark.parametrize("name", ["r/pancreaticcancer", "../elsewhere", ""])
+def test_a_name_that_would_be_a_path_is_refused(name):
+    with pytest.raises(ValueError):
+        build.study_dir(name)
+
+
 def test_a_dry_run_imports_the_corpus_and_calls_no_model(tmp_path, monkeypatch):
     monkeypatch.setenv("PATIENTPUNK_DATA", str(tmp_path))
     monkeypatch.setattr(demographics, "llm_call", lambda *a, **k: pytest.fail("a dry run must not call the model"))

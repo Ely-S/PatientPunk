@@ -226,7 +226,8 @@ def put(
         tmp.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
         # On Windows a virus scanner or indexer can hold the new file open for a moment, and the
         # rename then fails with "Access is denied". Try again briefly; a reply that still can't
-        # be cached is only paid for again on a rerun, which must not end this run.
+        # be cached is only paid for again on a rerun, which must not end this run. The lock stays
+        # held meanwhile: it keeps another writer of the same reply off this temporary file.
         for wait in (0, 0.1, 0.3, 1, 3):
             time.sleep(wait)
             try:
