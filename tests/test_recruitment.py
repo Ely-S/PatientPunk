@@ -70,6 +70,13 @@ def test_a_reply_without_the_expected_fields_or_with_an_unquoted_role_is_asked_a
         patient_role.parse_reply(reply)
 
 
+def test_a_quote_the_post_does_not_contain_is_asked_again():
+    reply = json.dumps({"role": claim("carer", "My dad\nwas diagnosed"), "relation": claim("father", "my dad")})
+    assert len(patient_role.parse_reply(reply, "my dad was diagnosed in May")) == 2  # case and line breaks aside
+    with pytest.raises(LLMParseError):
+        patient_role.parse_reply(reply, "My father was diagnosed in May")
+
+
 def test_the_prompt_asks_for_every_field_the_parser_reads():
     assert all(f"- {name}:" in patient_role.PROMPT for name in ("role", "relation", "deceased", "age", "sex", "conditions"))
     assert patient_role.PROMPT.endswith("Post:\n")
@@ -205,18 +212,19 @@ def test_each_post_is_read_once_and_a_failed_read_is_retried(conn, monkeypatch):
     conn.execute("DELETE FROM patient_claims")
     monkeypatch.setattr(patient_role, "get_client", lambda: None)
     fail = {"Dad is still doing well."}
+    dad = CARER_REPLY | {"deceased": None, "conditions": [{"name": "PDAC", "evidence": "has pancreatic cancer"}]}
 
     def llm_call(client, prompt, **kwargs):
         text = prompt.removeprefix(patient_role.PROMPT)
         if any(body in text for body in fail):
             return "not json"
-        return json.dumps(CARER_REPLY if "My dad" in text else {"role": None})
+        return json.dumps(dad if "My dad" in text else {"role": None})
 
     monkeypatch.setattr(demographics, "llm_call", llm_call)
     first = patient_role.run_patient_roles(conn)
     assert (first["posts_read"], first["posts_failed"]) == (5, 1)  # the authorless post is never sent
     assert {field for (field,) in conn.execute("SELECT field FROM patient_claims WHERE post_id = 'c1'")} == {
-        "role", "relation", "deceased", "age", "sex", "condition"}
+        "role", "relation", "age", "sex", "condition"}
     fail.clear()
     second = patient_role.run_patient_roles(conn)
     assert (second["posts_read"], second["posts_failed"]) == (1, 0)

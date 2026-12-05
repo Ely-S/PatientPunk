@@ -1275,7 +1275,7 @@ provides-extras = ["cluster", "openai"]
 [package.metadata.requires-dev]
 dev = [{ name = "pytest", specifier = ">=8.0" }]
 ui = [
-    { name = "plotly", specifier = ">=5.18" },
+    { name = "plotly", specifier = ">=5.19" },
     { name = "streamlit", specifier = ">=1.50" },
 ]
 

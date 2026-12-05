@@ -40,7 +40,8 @@ deliberately ignores other people.
 
 6. **Authors stay hashed; evidence is linked.** Usernames are hashed at fetch. Each value keeps the
    quote it was read from and the URL of that post (in `posts.metadata`), so a reviewer can check
-   it at the source.
+   it at the source. The role step asks the model again when a quote is not in its post; the main
+   pipeline does not make that check, so its quotes can be reworded.
 
 7. **The defaults leave people out.** Patients reported to have died, authors who may be under 18,
    authors with no stated role, and people whose age, sex or place is unknown when that field is

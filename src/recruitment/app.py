@@ -76,7 +76,7 @@ def criteria_form(people: list[Person]) -> Criteria:
                               format_func=str.capitalize)
         treatments = st.multiselect("Treatments", common(people, "treatment"), accept_new_options=True,
                                     placeholder="Pick or type, for example folfirinox")
-        any_treatment = st.segmented_control("Treatments needed", ["All", "Any"], default="Any") == "Any"
+        any_treatment = st.segmented_control("Treatments needed", ["All", "Any"], default="Any") != "All"
         reported_use_only = st.toggle("Only the author's own reported use",
                                       help="Leave out treatments a person's posts only name. Carers write about "
                                            "the patient's treatment, so theirs are always counted as named.")

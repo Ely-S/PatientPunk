@@ -48,10 +48,15 @@ def _anothers(quote: str) -> bool:
             and re.search(r"\b(i|my|our|we)\b", quote, re.IGNORECASE) is None)
 
 
+def _flat(words: str) -> str:
+    """Lower case with single spaces, so a quote matches its post across a line break."""
+    return " ".join(words.lower().split())
+
+
 def parse_reply(raw: str, text: str = "") -> list[tuple[str, str, str]]:
     """(field, value, evidence) claims from a reply; none when the post states no role. Only a
     carer's reply keeps the rest (a patient's own details belong to the demographics step), with
-    age, sex and conditions checked by that step's rules."""
+    age, sex and conditions checked by that step's rules. Every quote must be in ``text``, the post."""
     result = parse_json_object(raw)
     if "role" not in result:
         raise LLMParseError("Expected a patient-role JSON object")
@@ -72,6 +77,8 @@ def parse_reply(raw: str, text: str = "") -> list[tuple[str, str, str]]:
         claims += [(name, value, evidence) for name, (value, evidence) in stated.items()]
         claims += [("condition", name, evidence)
                    for name, _, _, evidence in demographics.parse_conditions(result, text) or []]
+    if text and not all(_flat(quote) in _flat(text) for _, _, quote in claims):
+        raise LLMParseError("A quote that isn't in the post")  # asked again: the page shows it as the post's words
     return claims
 
 
