@@ -66,7 +66,7 @@ def criteria_form(people: list[Person]) -> Criteria:
 
         st.subheader("Patient")
         limit_age = st.toggle("Limit age")
-        age_min, age_max = st.slider("Age", 18, 100, (50, 80), disabled=not limit_age)
+        age_min, age_max = st.slider("Age", 0, 100, (50, 80), disabled=not limit_age)
         sexes = st.pills("Sex", ["female", "male", "non-binary"], selection_mode="multi", format_func=str.capitalize)
         conditions = st.multiselect("Conditions", common(people, "condition"), accept_new_options=True,
                                     placeholder="Pick or type, for example pancrea",
@@ -188,7 +188,7 @@ def main() -> None:
                        "Treatments": st.column_config.TextColumn(width="medium")})
     left, right, _ = st.columns([2, 2, 5])
     # Post text can start like a formula; quoted, a spreadsheet shows the cell instead of running it.
-    safe = table.map(lambda cell: f"'{cell}" if isinstance(cell, str) and cell.startswith(("=", "+", "-", "@")) else cell)
+    safe = table.map(lambda cell: f"'{cell}" if isinstance(cell, str) and cell.startswith(("=", "+", "-", "@", "\t", "\r")) else cell)
     left.download_button("Download list (CSV)", safe.to_csv(index=False), f"{subreddit}_matches.csv", "text/csv")
     right.download_button("Download quotes (JSON)", result.model_dump_json(indent=2), f"{subreddit}_matches.json",
                           "application/json")

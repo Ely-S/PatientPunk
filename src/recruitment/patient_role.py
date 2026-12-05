@@ -71,7 +71,7 @@ def parse_reply(raw: str, text: str = "") -> list[tuple[str, str, str]]:
             if _anothers(relation[1]):
                 return []
             claims.append(("relation", *relation))
-        if (deceased := _quoted(result.get("deceased"))) and deceased[0] == "true":
+        if (deceased := _quoted(result.get("deceased"))) and deceased[0] == "true" and not _anothers(deceased[1]):
             claims.append(("deceased", *deceased))
         stated = demographics.parse_claims({name: result.get(name) for name in ("age", "sex")}, text)
         claims += [(name, value, evidence) for name, (value, evidence) in stated.items()]

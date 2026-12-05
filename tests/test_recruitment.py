@@ -59,6 +59,11 @@ def test_a_quote_that_names_the_readers_relative_beside_the_authors_own_is_kept(
     assert [name for name, *_ in patient_role.parse_reply(json.dumps(reply))] == ["role", "relation"]
 
 
+def test_a_death_in_the_readers_family_is_not_the_authors_patient():
+    reply = CARER_REPLY | {"deceased": claim(True, "So sorry your husband passed")}
+    assert "deceased" not in [name for name, *_ in patient_role.parse_reply(json.dumps(reply))]
+
+
 def test_a_past_age_and_a_death_that_is_only_feared_are_left_out():
     reply = CARER_REPLY | {"age": claim(61, "he was 61 when they found it"), "deceased": claim(False, "we might lose him")}
     assert [name for name, *_ in patient_role.parse_reply(json.dumps(reply))] == ["role", "relation", "sex", "condition"]
