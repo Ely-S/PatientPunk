@@ -25,6 +25,8 @@ dependencies = [
     "seaborn>=0.13",
     "statsmodels>=0.14",
     "openai>=2.45.0",
+    "typer>=0.29.3",
+    "rich>=15.0.0",
 ]
 
 # Runtime extras -- installable with pip: `pip install '.[cluster,openai]'`
@@ -43,7 +45,7 @@ dev = [
     "pytest>=8.0",
 ]
 ui = [
-    "streamlit>=1.30",
+    "streamlit>=1.50",
     "plotly>=5.18",
 ]
 

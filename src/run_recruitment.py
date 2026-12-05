@@ -1,0 +1,101 @@
+#!/usr/bin/env python3
+"""Build and search a small trial-recruitment database for one patient community.
+
+    python src/run_recruitment.py fetch pancreaticcancer --months 12
+    python src/run_recruitment.py build pancreaticcancer --dry-run
+    python src/run_recruitment.py build pancreaticcancer
+    python src/run_recruitment.py search pancreaticcancer --age-min 50 --condition "pancreatic cancer"
+    streamlit run src/recruitment/app.py -- pancreaticcancer
+"""
+import json
+import sqlite3
+import sys
+from contextlib import closing
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from typing import Annotated
+
+import typer
+from rich.console import Console
+from rich.table import Table
+
+sys.path.insert(0, str(Path(__file__).parent))
+
+from recruitment import study_dir
+
+app = typer.Typer(add_completion=False, no_args_is_help=True, help=__doc__.splitlines()[0])
+console = Console()
+Many = Annotated[list[str] | None, typer.Option()]
+
+
+def _existing(path: Path, hint: str) -> Path:
+    if not path.exists():
+        console.print(f"[red]{path} doesn't exist.[/red] {hint}")
+        raise typer.Exit(1)
+    return path
+
+
+@app.command()
+def fetch(subreddit: str, months: int = 12) -> None:
+    """Download the subreddit's last MONTHS months of posts and comments from the Arctic Shift archive."""
+    from recruitment.fetch import fetch_corpus
+
+    folder = study_dir(subreddit)
+    _existing(folder.parent.parent, "Create it, or set PATIENTPUNK_DATA.")
+    before = datetime.now(UTC).replace(microsecond=0)
+    corpus = fetch_corpus(subreddit, before - timedelta(days=30.44 * months), before)
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "corpus.json").write_text(json.dumps(corpus, ensure_ascii=False), encoding="utf-8")
+    console.print(f"{len(corpus)} posts and {sum(len(post['comments']) for post in corpus)} comments "
+                  f"up to {before.isoformat()} written to {folder / 'corpus.json'}")
+
+
+@app.command()
+def build(subreddit: str, dry_run: bool = False) -> None:
+    """Import the fetched corpus and run the pipeline on it. --dry-run only reports what would be sent."""
+    from recruitment import build as stages
+
+    _existing(study_dir(subreddit) / stages.CORPUS, f"Run: fetch {subreddit}")
+    console.print(stages.build(subreddit, dry_run))
+
+
+@app.command()
+def search(
+    subreddit: str,
+    age_min: float | None = None,
+    age_max: float | None = None,
+    sex: Many = None,
+    country: str = "",
+    state: str = "",
+    city: str = "",
+    condition: Many = None,
+    treatment: Many = None,
+    keyword: Many = None,
+    include_unknown: bool = False,
+    out: Annotated[Path | None, typer.Option(help="Write the full result here as JSON.")] = None,
+) -> None:
+    """Count and list the people who match the criteria. The web page offers every criterion."""
+    from recruitment.search import Criteria, load_people
+    from recruitment.search import search as run_search
+
+    criteria = Criteria(age_min=age_min, age_max=age_max, sexes=sex or [], country=country, state=state, city=city,
+                        conditions=condition or [], treatments=treatment or [], keywords=keyword or [],
+                        include_unknown=include_unknown)
+    with closing(sqlite3.connect(_existing(study_dir(subreddit) / "recruitment.db", f"Run: build {subreddit}"))) as conn:
+        result = run_search(conn, load_people(conn), criteria)
+    funnel = Table("Criterion", "People left", title=f"r/{subreddit}")
+    for label, left in result.funnel:
+        funnel.add_row(label, str(left))
+    console.print(funnel)
+    people = Table("Person", "Patient", "Age", "Sex", "Lives in", "Conditions", "Treatments", "Newest post")
+    for p in result.people[:20]:
+        named = {kind: ", ".join(f.value for f in p.facts if f.field == kind) for kind in ("condition", "treatment")}
+        people.add_row(p.person_id[:10], p.relation or p.role, f"{p.age:g}" if p.age else "", p.sex, p.location,
+                       named["condition"], named["treatment"], p.url)
+    console.print(people)
+    if out:
+        out.write_text(result.model_dump_json(indent=2), encoding="utf-8")
+
+
+if __name__ == "__main__":
+    app()
