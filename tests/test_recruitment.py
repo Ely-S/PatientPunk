@@ -70,6 +70,11 @@ def test_a_quote_the_post_does_not_contain_is_asked_again():
         patient_role.parse_reply(reply, "My father was diagnosed in May")
 
 
+def test_a_quote_with_a_straightened_apostrophe_still_matches():
+    reply = json.dumps({"role": claim("carer", "my dad's surgeon"), "relation": claim("father", "my dad")})
+    assert len(patient_role.parse_reply(reply, "Today my dad’s surgeon called")) == 2
+
+
 def test_the_prompt_asks_for_every_field_the_parser_reads():
     assert all(f"- {name}:" in patient_role.PROMPT for name in ("role", "relation", "deceased", "age", "sex", "conditions"))
     assert patient_role.PROMPT.endswith("Post:\n")
@@ -182,6 +187,7 @@ def test_conditions_and_treatments_match_names_at_the_start_of_a_word(conn):
     assert found(conn, conditions=["cancer"]) == ["carer", "patient"]
     assert found(conn, conditions=["ancer"]) == []
     assert found(conn, conditions=["PDAC"], severities=["severe"]) == ["patient"]  # an alias; the carer's has no severity
+    assert found(conn, conditions=["PDAC"], severities=["severe"], include_unknown=True) == ["carer", "patient"]
     assert found(conn, conditions=["pancreatic cancer", "diabetes"]) == []         # the mother's diabetes isn't the father's
     assert found(conn, treatments=["gemcitabine", "folfirinox"]) == ["carer", "patient"]
     assert found(conn, treatments=["gemcitabine", "folfirinox"], any_treatment=False) == []

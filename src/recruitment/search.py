@@ -180,7 +180,7 @@ def search(conn: sqlite3.Connection, people: list[Person], criteria: Criteria) -
 
     def has_conditions(p: Person) -> bool:
         names = [f.value for f in p.facts if f.field == "condition" and f.detail != "resolved"
-                 and (not c.severities or f.detail in c.severities)]
+                 and (not c.severities or f.detail in c.severities or (f.detail is None and c.include_unknown))]
         return _named(conditions, names, any if c.any_condition else all) if conditions else bool(names)
 
     def has_treatments(p: Person) -> bool:

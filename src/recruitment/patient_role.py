@@ -41,6 +41,9 @@ def _quoted(item: object) -> tuple[str, str] | None:
     return (value, item["evidence"].strip()) if value else None
 
 
+_STRAIGHT = str.maketrans("‘’“”", "''" + '""')
+
+
 def _anothers(quote: str) -> bool:
     """Whether a quote names the patient of the person being replied to ("your mom"), not one of the
     author's own ("my mom is your dad's age"). The model reads about one in 40 of these as the author's."""
@@ -49,8 +52,9 @@ def _anothers(quote: str) -> bool:
 
 
 def _flat(words: str) -> str:
-    """Lower case with single spaces, so a quote matches its post across a line break."""
-    return " ".join(words.lower().split())
+    """Lower case with single spaces and straight quotes, so a quote matches its post across a line
+    break or a curly apostrophe the model wrote back straight."""
+    return " ".join(words.lower().translate(_STRAIGHT).split())
 
 
 def parse_reply(raw: str, text: str = "") -> list[tuple[str, str, str]]:

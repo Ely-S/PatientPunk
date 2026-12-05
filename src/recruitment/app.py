@@ -167,7 +167,7 @@ def main() -> None:
     with breakdown:
         st.subheader("The people who match")
         for tab, (name, counts) in zip(st.tabs(list(result.breakdowns)), result.breakdowns.items()):
-            order = sorted(counts.items(), key=lambda item: item[0]) if name == "Age" else Counter(counts).most_common(8)
+            order = sorted(counts.items(), key=lambda item: int(item[0][:-1]) if item[0] != "unknown" else 999) if name == "Age" else Counter(counts).most_common(8)
             with tab:
                 if order:
                     st.plotly_chart(bars({label[:1].upper() + label[1:]: n for label, n in order}), config={"displayModeBar": False}, key=f"breakdown-{name}")

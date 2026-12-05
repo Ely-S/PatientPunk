@@ -36,7 +36,7 @@ def _existing(path: Path, hint: str) -> Path:
 
 
 @app.command()
-def fetch(subreddit: str, months: int = 12) -> None:
+def fetch(subreddit: str, months: Annotated[int, typer.Option(min=1)] = 12) -> None:
     """Download the subreddit's last MONTHS months of posts and comments from the Arctic Shift archive."""
     from recruitment.fetch import fetch_corpus
 

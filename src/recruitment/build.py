@@ -57,7 +57,7 @@ def plan(db_path: Path, conn: sqlite3.Connection) -> dict:
         (DELETED_USER_ID,)).fetchone()
     return {"demographics": run_demographics(db_path, dry_run=True),
             "patient_role": {"posts": posts, "approx_input_tokens": ((chars or 0) + posts * len(PROMPT)) // 4},
-            "treatments": "not estimated: the treatment pipeline reads every post once more, ten to a call"}
+            "treatments": "not estimated: the treatment pipeline reads each post it hasn't read, ten to a call"}
 
 
 def build(subreddit: str, dry_run: bool = False) -> dict:
