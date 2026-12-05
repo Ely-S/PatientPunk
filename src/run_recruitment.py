@@ -17,6 +17,7 @@ from typing import Annotated
 
 import typer
 from rich.console import Console
+from rich.markup import escape
 from rich.table import Table
 
 sys.path.insert(0, str(Path(__file__).parent))
@@ -90,8 +91,9 @@ def search(
     people = Table("Person", "Patient", "Age", "Sex", "Lives in", "Conditions", "Treatments", "Newest post")
     for p in result.people[:20]:
         named = {kind: ", ".join(f.value for f in p.facts if f.field == kind) for kind in ("condition", "treatment")}
-        people.add_row(p.person_id[:10], p.relation or p.role, "" if p.age is None else f"{p.age:g}", p.sex, p.location,
-                       named["condition"], named["treatment"], p.url)
+        cells = (p.person_id[:10], p.relation or p.role, "" if p.age is None else f"{p.age:g}", p.sex, p.location,
+                 named["condition"], named["treatment"], p.url)
+        people.add_row(*(escape(cell or "") for cell in cells))  # post text, not Rich markup: "[/b]" would end the run
     console.print(people)
     if out:
         out.write_text(result.model_dump_json(indent=2), encoding="utf-8")
