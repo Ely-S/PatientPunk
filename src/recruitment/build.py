@@ -70,6 +70,7 @@ def build(subreddit: str, dry_run: bool = False) -> dict:
             # clears such parents itself, which it can only reach with foreign keys off.
             conn.execute("PRAGMA foreign_keys = OFF")
             import_reddit_posts(conn, folder / CORPUS, subreddit)
+        if not conn.execute("SELECT 1 FROM posts WHERE metadata IS NOT NULL LIMIT 1").fetchone():
             _load_links(conn, json.loads((folder / CORPUS).read_text(encoding="utf-8")))
         if dry_run:
             return plan(db_path, conn)

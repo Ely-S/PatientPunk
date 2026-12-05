@@ -127,7 +127,7 @@ def show_person(person: Person) -> None:
     facts = pd.DataFrame([{
         "What": FIELD_LABELS.get(f.field, f.field), "Value": f.value, "Detail": f.detail or "",
         "In the author's words": f.quote or "", "Post": f.url,
-    } for f in sorted(person.facts, key=lambda f: list(FIELD_LABELS).index(f.field))])
+    } for f in sorted(person.facts, key=lambda f: list(FIELD_LABELS).index(f.field) if f.field in FIELD_LABELS else 99)])
     st.dataframe(facts, hide_index=True, width="stretch", column_config={
         "Post": st.column_config.LinkColumn(display_text="Open post"),
         "Detail": st.column_config.TextColumn(width="medium"),
@@ -167,7 +167,7 @@ def main() -> None:
             order = sorted(counts.items(), key=lambda item: item[0]) if name == "Age" else Counter(counts).most_common(8)
             with tab:
                 if order:
-                    st.plotly_chart(bars({label.capitalize(): n for label, n in order}), config={"displayModeBar": False}, key=f"breakdown-{name}")
+                    st.plotly_chart(bars({label[:1].upper() + label[1:]: n for label, n in order}), config={"displayModeBar": False}, key=f"breakdown-{name}")
                 else:
                     st.caption("Nobody matches.")
 

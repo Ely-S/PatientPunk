@@ -102,8 +102,9 @@ _PATIENT = f"""
 def _patient(claims: list[tuple]) -> tuple[str, list[tuple]]:
     """(role, the claims that describe the patient) from an author's patient_claims rows, oldest
     first. The role is the one most of their posts state, the newest on a tie. A carer's patient is
-    the relation most of their posts name; posts about anyone else are left out, so a mother's age
-    is never paired with a father's illness."""
+    the relation most of their posts name; posts that name another are left out, so a mother's age
+    is never paired with a father's illness. A post that names no relation ("he passed last week")
+    is taken to be about the same patient."""
     def most(name: str, rows: list[tuple]) -> str | None:
         values = [value for _, field, value, *_ in rows if field == name]
         return max(reversed(values), key=Counter(values).get, default=None)
@@ -189,7 +190,7 @@ def search(conn: sqlite3.Connection, people: list[Person], criteria: Criteria) -
     for keyword in c.keywords:
         for user, text, url in conn.execute(
                 f"SELECT p.user_id, {_TEXT}, {_URL} FROM posts p WHERE instr(lower({_TEXT}), lower(?))", (keyword,)):
-            at = text.casefold().find(keyword.casefold())
+            at = max(text.lower().find(keyword.lower()), 0)
             found[user].append(Fact(field="keyword", value=keyword, url=url,
                                     quote=text[max(0, at - 80):at + len(keyword) + 80].strip()))
 

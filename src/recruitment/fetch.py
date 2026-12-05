@@ -38,8 +38,10 @@ def _listing(endpoint: str, subreddit: str, after: int, before: int) -> list[dic
         page = _get(endpoint, subreddit=subreddit, after=after, before=before, limit=100, sort="asc")
         new = {item["id"]: item for item in page if item["id"] not in items}
         items.update(new)
-        if len(page) < 100 or not new:
+        if len(page) < 100:
             return list(items.values())
+        if not new:  # 100 items within two seconds: the cursor can't move past them
+            raise RuntimeError(f"{endpoint} is stuck at {after}; the listing would be cut short")
         after = _epoch(page[-1]) - 1
 
 
@@ -54,7 +56,7 @@ def _written(raw: dict) -> dict:
 
 def fetch_corpus(subreddit: str, after: datetime, before: datetime) -> list[dict]:
     """The window's posts, each with its comments. A comment on a thread that started before the
-    window brings that thread's post in too, so every comment has its post."""
+    window brings that thread's post in too. A comment whose post the archive doesn't have is left out."""
     window = int(after.timestamp()), int(before.timestamp())
     posts = {p["id"]: p for p in _listing("posts/search", subreddit, *window)}
     comments = defaultdict(list)

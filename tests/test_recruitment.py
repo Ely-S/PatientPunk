@@ -239,6 +239,13 @@ def test_fetch_pages_through_a_listing_and_brings_in_older_threads(monkeypatch):
     assert len(corpus[1]["author_hash"]) == 64
 
 
+def test_fetch_stops_with_an_error_when_a_listing_cannot_move_on(monkeypatch):
+    same_second = [{"id": f"p{i}", "created_utc": 1000} for i in range(100)]
+    monkeypatch.setattr(fetch, "_get", lambda endpoint, **params: same_second)
+    with pytest.raises(RuntimeError, match="stuck"):
+        fetch._listing("posts/search", "test", 1000, 2000)
+
+
 def test_a_dry_run_imports_the_corpus_and_calls_no_model(tmp_path, monkeypatch):
     monkeypatch.setenv("PATIENTPUNK_DATA", str(tmp_path))
     monkeypatch.setattr(demographics, "llm_call", lambda *a, **k: pytest.fail("a dry run must not call the model"))

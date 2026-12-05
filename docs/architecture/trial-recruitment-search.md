@@ -34,9 +34,9 @@ deliberately ignores other people.
    and conditions are dropped for a carer.
 
 5. **Treatments carry how they are known.** `reported` means the author described their own use
-   (a `treatment_reports` row). `mentioned` means a post of theirs names the drug. A carer's
-   treatments are always `mentioned`, because the treatment pipeline records only the author's own
-   use.
+   (a `treatment_reports` row). `mentioned` means any post of theirs names the drug, advice to
+   someone else included. A carer's treatments are always `mentioned`, because the treatment
+   pipeline records only the author's own use.
 
 6. **Authors stay hashed; evidence is linked.** Usernames are hashed at fetch. Each value keeps the
    quote it was read from and the URL of that post (in `posts.metadata`), so a reviewer can check
@@ -55,6 +55,10 @@ deliberately ignores other people.
   not a list to contact: open the linked post and check the quote first.
 - The role step has not been checked against hand labels. Its error rate is unknown until someone
   labels a sample.
-- A person who is both a patient and a carer is treated as a patient.
+- An author who writes as both a patient and a carer gets the role most of their posts state
+  (the newest on a tie). One wrong label then can't flip a person, but a patient who mostly writes
+  about a relative is listed as that relative's carer.
+- A carer's post that names no relation ("he passed last week") is taken to be about the patient
+  they write about most.
 - Whether and how to contact anyone (the community's rules, Reddit's terms, ethics review) is
   outside this code.
