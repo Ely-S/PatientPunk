@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import Annotated
 
 import typer
+from pydantic import ValidationError
 from rich.console import Console
 from rich.markup import escape
 from rich.table import Table
@@ -79,9 +80,14 @@ def search(
     from recruitment.search import Criteria, load_people
     from recruitment.search import search as run_search
 
-    criteria = Criteria(age_min=age_min, age_max=age_max, sexes=sex or [], country=country, state=state, city=city,
-                        conditions=condition or [], treatments=treatment or [], keywords=keyword or [],
-                        include_unknown=include_unknown)
+    try:
+        criteria = Criteria(age_min=age_min, age_max=age_max, sexes=sex or [], country=country, state=state, city=city,
+                            conditions=condition or [], treatments=treatment or [], keywords=keyword or [],
+                            include_unknown=include_unknown)
+    except ValidationError as error:
+        problem = error.errors()[0]
+        console.print(f"[red]{escape(' '.join(map(str, problem['loc'])) or 'criteria')}: {escape(problem['msg'])}[/red]")
+        raise typer.Exit(1) from None
     with closing(sqlite3.connect(_existing(study_dir(subreddit) / DATABASE, f"Run: build {subreddit}"))) as conn:
         result = run_search(conn, load_people(conn), criteria)
     funnel = Table("Criterion", "People left", title=f"r/{subreddit}")

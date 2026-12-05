@@ -12,7 +12,7 @@ from datetime import UTC, date, datetime
 from typing import Literal
 
 from patientpunk.conditions import canonical_condition
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from import_posts import DELETED_USER_ID
 from resolve_demographics import canonical_place, normalize_sex, stated_age
@@ -24,8 +24,8 @@ class Criteria(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     roles: set[Role] = {"patient", "carer"}
-    age_min: float | None = None
-    age_max: float | None = None
+    age_min: float | None = Field(None, ge=0, allow_inf_nan=False)
+    age_max: float | None = Field(None, ge=0, allow_inf_nan=False)
     sexes: set[Literal["female", "male", "non-binary"]] = set()
     country: str = ""
     state: str = ""
@@ -37,10 +37,16 @@ class Criteria(BaseModel):
     any_treatment: bool = True
     reported_use_only: bool = False   # leave out treatments the person's posts only name
     keywords: list[str] = []          # any of these phrases, in any of the person's posts
-    active_within_days: int | None = None  # counted back from the newest post in the database
+    active_within_days: int | None = Field(None, ge=0)  # counted back from the newest post in the database
     include_unknown: bool = False     # keep people whose age, sex or place isn't known when filtering on it
     include_deceased: bool = False
     include_minor_authors: bool = False
+
+    @model_validator(mode="after")
+    def _ages_in_order(self) -> "Criteria":
+        if self.age_min is not None and self.age_max is not None and self.age_min > self.age_max:
+            raise ValueError(f"age_min {self.age_min:g} is above age_max {self.age_max:g}")  # would match nobody
+        return self
 
 
 class Fact(BaseModel):

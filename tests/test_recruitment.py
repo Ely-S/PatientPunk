@@ -178,6 +178,12 @@ def test_age_and_sex_are_the_patients_and_place_is_the_authors(conn):
     assert found(conn, state="TX", include_unknown=True) == ["carer", "patient"]
 
 
+@pytest.mark.parametrize("ages", [{"age_min": 80, "age_max": 50}, {"age_min": -1}, {"age_max": float("inf")}])
+def test_an_age_range_that_could_match_nobody_is_refused(ages):
+    with pytest.raises(ValueError):
+        Criteria(**ages)
+
+
 def test_the_deceased_and_unclear_authors_are_left_out_unless_asked_for(conn):
     assert "widow" not in found(conn) and "widow" in found(conn, include_deceased=True)
     assert found(conn, roles=["unclear"]) == ["lurker"]
