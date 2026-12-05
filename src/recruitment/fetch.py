@@ -42,7 +42,7 @@ def _listing(endpoint: str, subreddit: str, after: int, before: int) -> list[dic
             return list(items.values())
         if not new:  # 100 items within two seconds: the cursor can't move past them
             raise RuntimeError(f"{endpoint} is stuck at {after}; the listing would be cut short")
-        after = _epoch(page[-1]) - 1
+        after = max(after, _epoch(page[-1]) - 1)  # never back before the window
 
 
 def _epoch(raw: dict) -> int:

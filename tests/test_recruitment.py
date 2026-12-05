@@ -264,9 +264,11 @@ def test_fetch_pages_through_a_listing_and_brings_in_older_threads(monkeypatch):
 
 def test_fetch_stops_with_an_error_when_a_listing_cannot_move_on(monkeypatch):
     same_second = [{"id": f"p{i}", "created_utc": 1000} for i in range(100)]
-    monkeypatch.setattr(fetch, "_get", lambda endpoint, **params: same_second)
+    asked = []
+    monkeypatch.setattr(fetch, "_get", lambda endpoint, **params: asked.append(params["after"]) or same_second)
     with pytest.raises(RuntimeError, match="stuck"):
         fetch._listing("posts/search", "test", 1000, 2000)
+    assert asked == [1000, 1000]  # the second request doesn't start before the window
 
 
 @pytest.mark.parametrize("name", ["r/pancreaticcancer", "../elsewhere", ""])
