@@ -37,7 +37,8 @@ def _load_links(conn: sqlite3.Connection, corpus: list[dict]) -> None:
     links += [(f"{post['url']}{comment['comment_id'].removeprefix('t1_')}/", comment["comment_id"])
               for post in corpus for comment in post["comments"]]
     with conn:
-        conn.executemany("UPDATE posts SET metadata = json_object('url', ?) WHERE post_id = ?", links)
+        conn.executemany(
+            "UPDATE posts SET metadata = json_set(COALESCE(metadata, '{}'), '$.url', ?) WHERE post_id = ?", links)
 
 
 def _load_mentions(conn: sqlite3.Connection, mentions: list[dict]) -> None:
@@ -51,12 +52,13 @@ def _load_mentions(conn: sqlite3.Connection, mentions: list[dict]) -> None:
 
 def plan(db_path: Path, conn: sqlite3.Connection) -> dict:
     """The posts each per-post stage would still read, with a rough input-token count (4 characters
-    a token, prompt included). The treatment pipeline reads every post once more, in batches."""
+    a token, prompt included). The treatment pipeline has no dry run, so its share is only named."""
     posts, chars = conn.execute(
         f"SELECT COUNT(*), SUM(LENGTH(COALESCE(p.title, '')) + LENGTH(p.body_text)) {UNREAD_POSTS}",
         (DELETED_USER_ID,)).fetchone()
     return {"demographics": run_demographics(db_path, dry_run=True),
-            "patient_role": {"posts": posts, "approx_input_tokens": ((chars or 0) + posts * len(PROMPT)) // 4}}
+            "patient_role": {"posts": posts, "approx_input_tokens": ((chars or 0) + posts * len(PROMPT)) // 4},
+            "treatments": "not estimated: the treatment pipeline reads every post once more, ten to a call"}
 
 
 def build(subreddit: str, dry_run: bool = False) -> dict:

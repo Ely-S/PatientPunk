@@ -181,7 +181,8 @@ def main() -> None:
     table = people_table(result.people)
     st.caption("Select a row to see the author's own words for each value.")
     chosen = st.dataframe(
-        table, hide_index=True, width="stretch", on_select="rerun", selection_mode="single-row", key="people",
+        table, hide_index=True, width="stretch", on_select="rerun", selection_mode="single-row",
+        key=f"people-{hash(tuple(p.person_id for p in result.people))}",  # a new result starts with no row picked
         column_config={"Newest post": st.column_config.LinkColumn(display_text="Open post"),
                        "Conditions": st.column_config.TextColumn(width="medium"),
                        "Treatments": st.column_config.TextColumn(width="medium")})
@@ -189,9 +190,8 @@ def main() -> None:
     left.download_button("Download list (CSV)", table.to_csv(index=False), f"{subreddit}_matches.csv", "text/csv")
     right.download_button("Download quotes (JSON)", result.model_dump_json(indent=2), f"{subreddit}_matches.json",
                           "application/json")
-    rows = chosen.selection.rows
-    if rows and rows[0] < len(result.people):  # a row picked in an earlier, longer result may still be selected
-        show_person(result.people[rows[0]])
+    if chosen.selection.rows:
+        show_person(result.people[chosen.selection.rows[0]])
 
 
 main()
