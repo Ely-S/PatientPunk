@@ -66,6 +66,7 @@ class Fact(BaseModel):
 
 class Person(BaseModel):
     person_id: str             # the author's hashed username
+    username: str | None       # the author's Reddit username, to contact them; None from a corpus fetched without it
     role: Role
     relation: str | None       # a carer's patient: father, wife, friend
     age: float | None
@@ -142,8 +143,9 @@ def load_people(conn: sqlite3.Connection) -> list[Person]:
     profiles = {user: profile for user, *profile in conn.execute(
         "SELECT user_id, age, sex, location, city, ever_minor FROM user_profiles_latest")}
     people = []
-    for user, posts, last_post, url in conn.execute(
-            f"SELECT p.user_id, COUNT(*), MAX(p.post_date), {_URL} FROM posts p WHERE p.user_id != ? GROUP BY p.user_id",
+    for user, posts, last_post, url, username in conn.execute(
+            f"SELECT p.user_id, COUNT(*), MAX(p.post_date), {_URL}, json_extract(p.metadata, '$.author')"
+            " FROM posts p WHERE p.user_id != ? GROUP BY p.user_id",
             (DELETED_USER_ID,)):
         role, about = _patient(patient_claims[user])
         age, sex, location, city, minor = profiles.get(user, (None,) * 5)
@@ -159,7 +161,8 @@ def load_people(conn: sqlite3.Connection) -> list[Person]:
                  Fact(field=name, value=value, detail=detail, quote=quote, url=link)
                  for name, value, detail, quote, link, *_ in rows + [claim[1:] for claim in about]}
         people.append(Person(
-            person_id=user, role=role, relation=facts[("relation", "")].value if ("relation", "") in facts else None,
+            person_id=user, username=username, role=role,
+            relation=facts[("relation", "")].value if ("relation", "") in facts else None,
             age=age, sex=sex, location=location, city=city, deceased=("deceased", "") in facts,
             minor_author=bool(minor), posts=posts, url=url, facts=list(facts.values()),
             last_active=datetime.fromtimestamp(last_post, UTC).date() if last_post else None))
@@ -218,7 +221,7 @@ def search(conn: sqlite3.Connection, people: list[Person], criteria: Criteria) -
         (c.sexes, f"Sex: {' or '.join(sorted(c.sexes))}", lambda p: known(p.sex, lambda sex: sex in c.sexes)),
         (country or state or c.city, f"Lives in {', '.join(filter(None, (c.city, c.state, c.country)))}", in_place),
         (conditions or c.severities, f"Condition: {', '.join([*c.conditions, *sorted(c.severities)])}", has_conditions),
-        (c.treatments, f"Treatment: {', '.join(c.treatments)}", has_treatments),
+        (c.treatments, f"Treatment tried: {', '.join(c.treatments)}", has_treatments),
         (c.keywords, f"Posts say: {', '.join(c.keywords)}", lambda p: p.person_id in found),
     ]
     funnel = [("All authors", len(people))]

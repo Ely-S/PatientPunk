@@ -39,9 +39,11 @@ deliberately ignores other people.
    pipeline records only the author's own use, and leave out posts about another relative or
    written as a patient.
 
-6. **Authors stay hashed; evidence is linked.** Usernames are hashed at fetch. Each value keeps the
-   quote it was read from and the URL of that post (in `posts.metadata`), so a reviewer can check
-   it at the source. The role step asks the model again when a quote is not in its post; the main
+6. **Authors are named; evidence is linked.** The corpus comes from the Arctic Shift download
+   tool's two files (`load`), or from its API (`fetch`, slower). The search is for recruiting, so each post keeps its
+   author's Reddit username, beside the hash the pipeline joins on. Each value keeps the quote it
+   was read from and the URL of that post (both in `posts.metadata`), so a reviewer can check it
+   at the source. The role step asks the model again when a quote is not in its post; the main
    pipeline does not make that check, so its quotes can be reworded. A treatment has the link
    only: the treatment pipeline stores no quote.
 
@@ -63,5 +65,8 @@ deliberately ignores other people.
   about a relative is listed as that relative's carer.
 - A carer's post that names no relation ("he passed last week") is taken to be about the patient
   they write about most.
+- The database and every download name real people next to what they wrote about their health.
+  They stay on the machine that built them, never in the repository or shared storage, and the
+  page is served to that machine only (`.streamlit/config.toml`, run from the repository root).
 - Whether and how to contact anyone (the community's rules, Reddit's terms, ethics review) is
   outside this code.

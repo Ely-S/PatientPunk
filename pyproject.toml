@@ -58,5 +58,5 @@ where = ["variable_extraction"]
 include = ["patientpunk*"]
 
 [tool.pytest.ini_options]
-testpaths = ["variable_extraction/tests", "tests"]
-pythonpath = ["src"]
+testpaths = ["variable_extraction/tests", "tests", "studies/trial_recruitment/tests"]
+pythonpath = ["src", "studies/trial_recruitment"]

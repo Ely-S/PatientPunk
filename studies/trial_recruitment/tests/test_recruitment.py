@@ -4,11 +4,11 @@ from contextlib import closing
 from datetime import UTC, datetime
 
 import pytest
-
-import extract_demographics_conditions as demographics
 from recruitment import build, fetch, patient_role
 from recruitment.build import _load_links, _load_mentions, open_database
 from recruitment.search import Criteria, load_people, search
+
+import extract_demographics_conditions as demographics
 from utilities import LLMParseError
 
 
@@ -132,8 +132,8 @@ def conn(tmp_path):
                      " VALUES (1, 'p1', 'patient', 1, 'positive', 'strong')")
         _load_mentions(conn, [{"id": "p1", "drugs_direct": ["gemcitabine"]}, {"id": "c1", "drugs_direct": ["folfirinox"]},
                               {"id": "c3", "drugs_direct": ["metformin"]}])
-        _load_links(conn, [{"post_id": "p1", "url": "https://reddit.com/r/test/comments/p1/title/", "comments": [
-            {"comment_id": "t1_c1"}]}])
+        _load_links(conn, [{"post_id": "p1", "url": "https://reddit.com/r/test/comments/p1/title/", "author": "ann_58",
+                            "comments": [{"comment_id": "t1_c1"}]}])
         yield conn
 
 
@@ -150,7 +150,7 @@ def test_a_patient_is_described_by_their_own_profile(conn):
     assert facts[("condition", "pancreatic cancer")].detail == "severe"
     assert facts[("treatment", "gemcitabine")].detail == "reported: positive"  # their own use outranks the mention
     assert facts[("age", "58")].quote == "I'm 58F"
-    assert patient.url == "https://reddit.com/r/test/comments/p1/title/"
+    assert (patient.url, patient.username) == ("https://reddit.com/r/test/comments/p1/title/", "ann_58")
 
 
 def test_a_carer_is_described_by_their_patient_not_themselves(conn):
@@ -257,9 +257,21 @@ def test_fetch_pages_through_a_listing_and_brings_in_older_threads(monkeypatch):
     at = lambda seconds: datetime.fromtimestamp(seconds, UTC)
     corpus = fetch.fetch_corpus("test", at(1000), at(2000))
     assert [post["post_id"] for post in corpus] == ["t3_old"] + [f"t3_p{i}" for i in range(150)]
-    assert corpus[0]["comments"] == [{"comment_id": "t1_k1", "body": "hi", "parent_id": "t3_old", "author_hash": None,
-                                      "created_utc": "1970-01-01T00:16:41+00:00"}]
-    assert len(corpus[1]["author_hash"]) == 64
+    assert corpus[0]["comments"] == [{"comment_id": "t1_k1", "body": "hi", "parent_id": "t3_old", "author": None,
+                                      "author_hash": None, "created_utc": "1970-01-01T00:16:41+00:00"}]
+    assert corpus[1]["author"] == "ann" and len(corpus[1]["author_hash"]) == 64
+
+
+def test_a_download_tools_files_become_the_same_corpus(tmp_path, monkeypatch):
+    post = {"id": "p1", "created_utc": 1000, "author": "ann", "title": "t", "selftext": "", "permalink": "/r/test/comments/p1/t/"}
+    old = {"id": "old", "created_utc": 5, "author": "bob", "title": "old", "selftext": "", "permalink": "/r/test/comments/old/t/"}
+    comment = {"id": "k1", "created_utc": 1001, "author": "cat", "body": "hi", "link_id": "t3_old", "parent_id": "t3_old"}
+    (tmp_path / "posts.jsonl").write_text(json.dumps(post) + "\n", encoding="utf-8")
+    (tmp_path / "comments.jsonl").write_text(json.dumps(comment) + "\n", encoding="utf-8")
+    monkeypatch.setattr(fetch, "_get", lambda endpoint, **params: [old])  # the older thread, from the API
+    corpus = fetch.read_download(tmp_path / "posts.jsonl", tmp_path / "comments.jsonl")
+    assert [(p["post_id"], p["author"], [c["author"] for c in p["comments"]]) for p in corpus] == [
+        ("t3_old", "bob", ["cat"]), ("t3_p1", "ann", [])]
 
 
 def test_fetch_stops_with_an_error_when_a_listing_cannot_move_on(monkeypatch):

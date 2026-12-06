@@ -1,18 +1,18 @@
-"""Pull one subreddit's posts and comments for a time window from the Arctic Shift archive.
+"""One subreddit's posts and comments from the Arctic Shift archive, as the corpus import_posts reads.
 
-Two paged listings instead of one request per post, so a year of a mid-sized subreddit is a few
-hundred requests. Returns the corpus shape import_posts reads, with every username hashed.
+read_download takes the two files the archive's download tool writes; fetch_corpus asks the
+archive's API for a time window instead, in two paged listings, so a year of a mid-sized subreddit
+is a few hundred requests. Each item keeps its author's
+username, so a recruiter can contact them, beside the hash the pipeline joins on.
 """
-import sys
 import time
 from collections import defaultdict
 from datetime import UTC, datetime
 from pathlib import Path
 
 import requests
-
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "Scrapers"))
 from db_to_corpus import author_hash
+from transform_arctic_shift import open_ndjson
 
 API = "https://arctic-shift.photon-reddit.com/api"
 
@@ -50,17 +50,28 @@ def _epoch(raw: dict) -> int:
 
 
 def _written(raw: dict) -> dict:
-    return {"author_hash": author_hash(raw.get("author")),
+    hashed = author_hash(raw.get("author"))  # None for a deleted account
+    return {"author": raw["author"] if hashed else None, "author_hash": hashed,
             "created_utc": datetime.fromtimestamp(_epoch(raw), UTC).isoformat()}
 
 
 def fetch_corpus(subreddit: str, after: datetime, before: datetime) -> list[dict]:
-    """The window's posts, each with its comments. A comment on a thread that started before the
-    window brings that thread's post in too. A comment whose post the archive doesn't have is left out."""
+    """The window's posts, each with its comments."""
     window = int(after.timestamp()), int(before.timestamp())
-    posts = {p["id"]: p for p in _listing("posts/search", subreddit, *window)}
+    return _corpus(_listing("posts/search", subreddit, *window), _listing("comments/search", subreddit, *window))
+
+
+def read_download(posts: Path, comments: Path) -> list[dict]:
+    """The download tool's posts and comments files (.jsonl, or .zst with zstandard installed)."""
+    return _corpus(list(open_ndjson(posts)), list(open_ndjson(comments)))
+
+
+def _corpus(raw_posts: list[dict], raw_comments: list[dict]) -> list[dict]:
+    """Each post with its comments. A comment on a thread that started before the window brings
+    that thread's post in too, from the API. A comment whose post the archive doesn't have is left out."""
+    posts = {p["id"]: p for p in raw_posts}
     comments = defaultdict(list)
-    for c in _listing("comments/search", subreddit, *window):
+    for c in raw_comments:
         comments[c["link_id"].removeprefix("t3_")].append(
             {"comment_id": f"t1_{c['id']}", "body": c.get("body") or "", "parent_id": c["parent_id"], **_written(c)})
     older = sorted(comments.keys() - posts.keys())

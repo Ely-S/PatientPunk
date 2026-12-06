@@ -30,14 +30,15 @@ def open_database(db_path: Path) -> sqlite3.Connection:
 
 
 def _load_links(conn: sqlite3.Connection, corpus: list[dict]) -> None:
-    """Each post's Reddit URL, into posts.metadata. A comment's is its post's URL plus the comment
-    id: its thread can't be found from parent_id once a parent falls outside the fetched window."""
-    links = [(post["url"], post["post_id"]) for post in corpus]
-    links += [(f"{post['url']}{comment['comment_id'].removeprefix('t1_')}/", comment["comment_id"])
+    """Each post's Reddit URL and its author's username, into posts.metadata. A comment's URL is
+    its post's URL plus the comment id: its thread can't be found from parent_id once a parent
+    falls outside the fetched window."""
+    links = [(post["url"], post.get("author"), post["post_id"]) for post in corpus]
+    links += [(f"{post['url']}{comment['comment_id'].removeprefix('t1_')}/", comment.get("author"), comment["comment_id"])
               for post in corpus for comment in post["comments"]]
     with conn:
-        conn.executemany(
-            "UPDATE posts SET metadata = json_set(COALESCE(metadata, '{}'), '$.url', ?) WHERE post_id = ?", links)
+        conn.executemany("UPDATE posts SET metadata = json_set(COALESCE(metadata, '{}'), '$.url', ?, '$.author', ?)"
+                         " WHERE post_id = ?", links)
 
 
 def _load_mentions(conn: sqlite3.Connection, mentions: list[dict]) -> None:

@@ -1,6 +1,6 @@
 """The trial-recruitment search as a local web page.
 
-    streamlit run src/recruitment/app.py -- pancreaticcancer
+    streamlit run recruitment/app.py -- pancreaticcancer     (from studies/trial_recruitment)
 """
 import sqlite3
 import sys
@@ -22,7 +22,7 @@ ROLE_LABELS = {"patient": "Patients", "carer": "Carers", "unclear": "Role unclea
 FIELD_LABELS = {
     "role": "Role", "relation": "Patient is the author's", "deceased": "Patient has died", "age": "Age",
     "sex": "Sex", "country": "Country", "state": "State", "city": "City", "condition": "Condition",
-    "treatment": "Treatment", "keyword": "Keyword",
+    "treatment": "Treatment tried", "keyword": "Keyword",
 }
 
 
@@ -74,8 +74,10 @@ def criteria_form(people: list[Person]) -> Criteria:
         any_condition = st.segmented_control("Conditions needed", ["All", "Any"], default="All") == "Any"
         severities = st.pills("Severity, when stated", ["mild", "moderate", "severe"], selection_mode="multi",
                               format_func=str.capitalize)
-        treatments = st.multiselect("Treatments", common(people, "treatment"), accept_new_options=True,
-                                    placeholder="Pick or type, for example folfirinox")
+        treatments = st.multiselect("Treatments tried", common(people, "treatment"), accept_new_options=True,
+                                    placeholder="Pick or type, for example folfirinox",
+                                    help="A treatment counts when one of the person's posts names it. "
+                                         "Turn on the switch below to count only the author's own reported use.")
         any_treatment = st.segmented_control("Treatments needed", ["All", "Any"], default="Any") != "All"
         reported_use_only = st.toggle("Only the author's own reported use",
                                       help="Leave out treatments a person's posts only name. Carers write about "
@@ -112,10 +114,10 @@ def people_table(people: list[Person]) -> pd.DataFrame:
         return ", ".join(f.value for f in person.facts if f.field == kind)
 
     return pd.DataFrame([{
-        "Person": p.person_id[:10], "Role": ROLE_LABELS[p.role][:-1] if p.role != "unclear" else "Unclear",
+        "Username": p.username or f"#{p.person_id[:10]}", "Role": ROLE_LABELS[p.role][:-1] if p.role != "unclear" else "Unclear",
         "Patient": "the author" if p.role == "patient" else p.relation or "", "Sex": p.sex or "",
         "Age": "" if p.age is None else f"{p.age:.0f}", "Lives in": ", ".join(filter(None, (p.city, p.location))),
-        "Conditions": named(p, "condition"), "Treatments": named(p, "treatment"), "Posts": p.posts,
+        "Conditions": named(p, "condition"), "Treatments tried": named(p, "treatment"), "Posts": p.posts,
         "Last active": p.last_active, "Newest post": p.url,
     } for p in people])
 
@@ -123,7 +125,10 @@ def people_table(people: list[Person]) -> pd.DataFrame:
 def show_person(person: Person) -> None:
     who = {"patient": " The patient is the author.",
            "carer": f" The patient is the author's {person.relation or 'relative'}."}.get(person.role, "")
-    st.subheader(f"Person {person.person_id[:10]}")
+    if person.username:  # an underscore pair would turn part of the name italic
+        st.subheader(f"[u/{person.username.replace('_', chr(92) + '_')}](https://www.reddit.com/user/{person.username})")
+    else:
+        st.subheader(f"Person #{person.person_id[:10]}")
     st.caption(f"{ROLE_LABELS[person.role][:-1] if person.role != 'unclear' else 'Role unclear'}.{who} "
                f"{person.posts} post{'' if person.posts == 1 else 's'}, last active {person.last_active}.")
     facts = pd.DataFrame([{
@@ -141,7 +146,7 @@ def main() -> None:
     subreddit = sys.argv[1] if len(sys.argv) > 1 else "pancreaticcancer"
     db_path = study_dir(subreddit) / DATABASE
     if not db_path.exists():
-        st.error(f"No database for r/{subreddit} yet. Run: python src/run_recruitment.py build {subreddit}")
+        st.error(f"No database for r/{subreddit} yet. Run: python run_recruitment.py build {subreddit}")
         st.stop()
     people, summary = load_study(db_path, db_path.stat().st_mtime)
     with closing(sqlite3.connect(db_path)) as conn:
@@ -156,7 +161,7 @@ def main() -> None:
     tiles[2].metric("Patients writing themselves", f"{roles.get('patient', 0):,}")
     tiles[3].metric("Patients written about by a carer", f"{roles.get('carer', 0):,}")
     st.info("Every value here was read from public Reddit posts by a language model (LLM) and can be wrong. "
-            "Open the linked post and check the quote before contacting anyone. Authors are shown by hashed ID.",
+            "Open the linked post and check the quote before contacting anyone.",
             icon=":material/info:")
 
     funnel, breakdown = st.columns([3, 2], gap="large")
@@ -186,7 +191,7 @@ def main() -> None:
         key=f"people-{hash(tuple(p.person_id for p in result.people))}",  # a new result starts with no row picked
         column_config={"Newest post": st.column_config.LinkColumn(display_text="Open post"),
                        "Conditions": st.column_config.TextColumn(width="medium"),
-                       "Treatments": st.column_config.TextColumn(width="medium")})
+                       "Treatments tried": st.column_config.TextColumn(width="medium")})
     left, right, _ = st.columns([2, 2, 5])
     # Post text can start like a formula; quoted, a spreadsheet shows the cell instead of running it.
     safe = table.map(lambda cell: f"'{cell}" if isinstance(cell, str) and cell.startswith(("=", "+", "-", "@", "\t", "\r")) else cell)
