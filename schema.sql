@@ -177,9 +177,9 @@ CREATE VIEW IF NOT EXISTS user_profiles_latest AS
         WHERE up2.user_id = up.user_id AND r.extraction_type = 'demographics'
     );
 
--- A demographics run records here each post it read, including those with no claims, so
--- demographic_claims_latest takes each post's claims from its newest reading run and a re-read
--- that finds nothing retracts older claims without deleting them.
+-- A demographics run records here each post it read (so does a patient_role run), including
+-- those with no claims, so demographic_claims_latest takes each post's claims from its newest
+-- reading run and a re-read that finds nothing retracts older claims without deleting them.
 CREATE TABLE post_runs (
     run_id  INTEGER NOT NULL REFERENCES extraction_runs(run_id),
     post_id TEXT NOT NULL REFERENCES posts(post_id),
@@ -198,11 +198,31 @@ CREATE TABLE demographic_claims (
     PRIMARY KEY (run_id, post_id, field)
 );
 
+-- One value a post states about the patient it is about, with the words it came from, read by
+-- extract_demographics_conditions.py --patient-role. role is 'patient' (the author has the illness)
+-- or 'carer' (someone the author knows has it). For a carer, relation, age and sex describe that
+-- person, deceased says they have died, and each condition is an illness they have; the author's
+-- own details stay in demographic_claims and conditions. post_runs records each post a
+-- patient_role run read.
+CREATE TABLE patient_claims (
+    run_id   INTEGER NOT NULL REFERENCES extraction_runs(run_id),
+    post_id  TEXT NOT NULL REFERENCES posts(post_id),
+    field    TEXT NOT NULL CHECK (field IN ('role', 'relation', 'deceased', 'age', 'sex', 'condition')),
+    value    TEXT NOT NULL,
+    evidence TEXT NOT NULL,
+    PRIMARY KEY (run_id, post_id, field, value)
+);
+
 -- The posts each demographics run read: the rule behind "a post's newest demographics read" below and
 -- in src/extract_demographics_conditions.py and src/resolve_demographics.py.
 CREATE VIEW IF NOT EXISTS demographics_post_runs AS
     SELECT pr.run_id, pr.post_id FROM post_runs pr JOIN extraction_runs r ON r.run_id = pr.run_id
     WHERE r.extraction_type = 'demographics';
+
+-- The posts each patient_role run read (--patient-role), as demographics_post_runs is for demographics.
+CREATE VIEW IF NOT EXISTS patient_role_post_runs AS
+    SELECT pr.run_id, pr.post_id FROM post_runs pr JOIN extraction_runs r ON r.run_id = pr.run_id
+    WHERE r.extraction_type = 'patient_role';
 
 -- Each post's claims from its newest demographics run (post_runs); none when that run found nothing.
 CREATE VIEW IF NOT EXISTS demographic_claims_latest AS
