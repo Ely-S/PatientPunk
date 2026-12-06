@@ -194,8 +194,10 @@ class TestPopulateDbEndToEnd:
             "report_runs",
             "sqlite_sequence",  # SQLite's own table, created by the AUTOINCREMENT ids
             "treatment",
+            "treatment_mentions",
             "treatment_reports",
             "user_profiles",
+            "usernames",
             "users",
             "variables",
         }

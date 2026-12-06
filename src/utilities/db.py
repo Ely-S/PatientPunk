@@ -98,6 +98,23 @@ def upsert_treatments(db_path: Path, drugs: set[str], aliases: dict[str, list[st
     return count
 
 
+def replace_mentions(db_path: Path, entries: list[dict]) -> int:
+    """Store the treatments each post names itself (drugs_direct), replacing what an earlier
+    canonicalization stored for those posts: a rerun can group names differently. Returns the
+    number of mentions stored."""
+    from patientpunk.db import apply_schema
+
+    conn = open_db(db_path)
+    apply_schema(conn)  # treatment_mentions is missing from a database built before it
+    with conn:
+        conn.executemany("DELETE FROM treatment_mentions WHERE post_id = ?", [(e["id"],) for e in entries])
+        stored = conn.executemany(
+            "INSERT OR IGNORE INTO treatment_mentions SELECT ?, id FROM treatment WHERE canonical_name = ?",
+            [(e["id"], drug) for e in entries for drug in e.get("drugs_direct", [])]).rowcount
+    conn.close()
+    return stored
+
+
 class ReportWriter:
     """Incremental writer for treatment_reports and the per-report tables (report_doses, report_effects).
 
