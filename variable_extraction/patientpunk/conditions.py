@@ -43,3 +43,15 @@ def canonical_condition(name: str) -> str:
     plain = re.sub(r"\s+", " ", name.strip().casefold().replace("’", "'")).removesuffix(".")
     plain = _SINGULAR.get(plain, plain)
     return _CONDITIONS.get(plain, plain)
+
+
+def condition_words(text: str) -> str:
+    """A condition name or search term as space-padded lower-case words, hyphens as spaces, so a term
+    is found only as whole words: " lc " isn't in " alcohol ", and " cramp " is in " leg cramp "."""
+    return f" {' '.join(text.casefold().replace('-', ' ').split())} "
+
+
+def condition_matches(name: str, term: str) -> bool:
+    """Whether a condition name holds a search term, as typed or as its canonical name, as whole words:
+    "LC" finds long covid (#239)."""
+    return any(condition_words(t) in condition_words(name) for t in (term, canonical_condition(term)))

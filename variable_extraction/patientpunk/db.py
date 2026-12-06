@@ -44,7 +44,7 @@ import sqlite3
 import time
 from pathlib import Path
 
-from patientpunk.conditions import canonical_condition
+from patientpunk.conditions import canonical_condition, condition_words
 
 
 # ── Sentiment / signal encoding ────────────────────────────────────────────────
@@ -366,8 +366,7 @@ def query_treatment_outcomes(
         )
         # Whole words of the term as typed or of its canonical name: "LC" and "crash" find long covid and
         # pem (not "alcohol" or "pemphigus"), and "cramp" still finds "leg cramp".
-        params += [f"% {' '.join(term.casefold().replace('-', ' ').split())} %"
-                   for term in (condition, canonical_condition(condition))]
+        params += [f"%{condition_words(term)}%" for term in (condition, canonical_condition(condition))]
 
     if sex:
         where_clauses.append(
