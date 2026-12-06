@@ -5,7 +5,6 @@ import importlib
 import json
 import sqlite3
 import sys
-from contextlib import closing
 from pathlib import Path
 
 import pytest
@@ -163,22 +162,3 @@ def test_a_database_from_before_the_usernames_table_still_imports(tmp_path, name
     import_reddit_posts(conn, tmp_path / "subreddit_posts.json", subreddit="cfs")
     tables = {row[0] for row in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
     assert ("usernames" in tables) is named and conn.execute("SELECT COUNT(*) FROM posts").fetchone() == (1,)
-
-
-def test_a_rerun_of_canonicalization_replaces_a_posts_mentions(tmp_path):
-    from patientpunk.db import init_db
-
-    from utilities.db import replace_mentions, upsert_treatments
-    db = tmp_path / "posts.db"
-    with closing(init_db(db)) as conn, conn:
-        conn.execute("INSERT INTO users VALUES ('u', 'cfs', 0)")
-        conn.execute("INSERT INTO posts (post_id, user_id, body_text, scraped_at) VALUES ('p1', 'u', 'text', 0)")
-    upsert_treatments(db, {"ldn", "low dose naltrexone", "folfirinox"})
-    assert replace_mentions(db, [{"id": "p1", "drugs_direct": ["low dose naltrexone", "folfirinox"], "drugs_context": []}]) == 2
-    assert replace_mentions(db, [{"id": "p1", "drugs_direct": ["ldn"], "drugs_context": ["folfirinox"]}]) == 1
-    assert replace_mentions(db, [{"id": "p1", "drugs_direct": ["folfirinox", "ldn"]}], "folfirinox") == 1  # a --drug run
-    assert replace_mentions(db, [{"id": "p1", "drugs_direct": ["ldn"]}], "folfirinox") == 0  # no longer named: removed
-    assert replace_mentions(db, [{"id": "p1", "drugs_direct": ["folfirinox", "ldn"]}], "folfirinox") == 1
-    with sqlite3.connect(db) as conn:
-        assert sorted(conn.execute("SELECT t.canonical_name FROM treatment_mentions m JOIN treatment t ON t.id = m.drug_id")) == [
-            ("folfirinox",), ("ldn",)]

@@ -25,7 +25,7 @@ class PostRow(NamedTuple):
     flair: str | None
     post_date: int | None
     scraped_at: int
-    url: str | None  # the post or comment on Reddit, kept in posts.metadata only with its username: it names the author
+    metadata: str | None  # JSON {"url": the post or comment on Reddit}, only with its username: a link names the author
 
 
 log = logging.getLogger(__name__)
@@ -69,6 +69,11 @@ def align_parent_id(parent_id: str | None, prefixed: dict[str, bool]) -> str | N
     return parent_id if prefixed[parent_id[:2]] else strip_reddit_prefix(parent_id)
 
 
+def _link(url: str | None) -> str | None:
+    """posts.metadata for a row with a link, or None."""
+    return json.dumps({"url": url}) if url else None
+
+
 def extract_subreddit(url: str | None) -> str:
     if url and "/r/" in url:
         return url.split("/r/")[1].split("/")[0]
@@ -110,7 +115,7 @@ def import_reddit_posts(conn: sqlite3.Connection, input_path: Path, subreddit: s
             post_id=post["post_id"], title=post.get("title"), parent_id=None,
             user_id=author, body_text=post.get("body") or "",
             flair=post.get("flair"), post_date=to_epoch(post.get("created_utc")),
-            scraped_at=now, url=post.get("url") if "author" in post else None,
+            scraped_at=now, metadata=_link(post.get("url") if "author" in post else None),
         ))
         for comment in post.get("comments", []):
             c_author = comment.get("author_hash") or DELETED_USER_ID
@@ -123,28 +128,26 @@ def import_reddit_posts(conn: sqlite3.Connection, input_path: Path, subreddit: s
                 post_date=to_epoch(comment.get("created_utc")), scraped_at=now,
                 # A comment's own link: its post's plus the comment id. Its thread can't be found from
                 # parent_id once a parent falls outside the corpus.
-                url=(f"{post['url'].rstrip('/')}/{strip_reddit_prefix(comment['comment_id'])}/"
-                     if post.get("url") and "author" in comment else None),
+                metadata=_link(f"{post['url'].rstrip('/')}/{strip_reddit_prefix(comment['comment_id'])}/"
+                               if post.get("url") and "author" in comment else None),
             ))
 
     if usernames:
-        from patientpunk.db import apply_schema
+        from utilities.db import USERNAMES_DDL
 
-        foreign_keys = conn.execute("PRAGMA foreign_keys").fetchone()[0]
-        apply_schema(conn)  # usernames is missing from a database built before it; this turns foreign keys on
-        conn.execute(f"PRAGMA foreign_keys = {foreign_keys}")  # the dangling-parent cleanup below needs them as they were
+        conn.executescript(USERNAMES_DDL)  # usernames is missing from a database built before it
     with conn:
         conn.executemany(
             "INSERT OR IGNORE INTO users (user_id, source_subreddit, scraped_at) VALUES (?, ?, ?)",
             users,
         )
         if usernames:  # an older database has no usernames table, and doesn't need one without them
-            conn.executemany("INSERT OR IGNORE INTO usernames VALUES (?, ?)", usernames.items())
+            conn.executemany("INSERT OR IGNORE INTO usernames (user_id, username) VALUES (?, ?)", usernames.items())
         # Only a repeated post_id is skipped; any other constraint failure raises instead of dropping the row.
         inserted = conn.executemany(
             "INSERT INTO posts (post_id, title, parent_id, user_id, body_text, flair, post_date, scraped_at, metadata) "
             "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(post_id) DO NOTHING",
-            [row._replace(url=json.dumps({"url": row.url}) if row.url else None) for row in posts],
+            posts,
         ).rowcount
         # Clean dangling parent_ids in SQL
         conn.execute(

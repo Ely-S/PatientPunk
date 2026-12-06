@@ -97,7 +97,9 @@ CREATE INDEX idx_cond_post ON conditions(post_id);
 -- A treatment a post names itself (the treatment pipeline's drugs_direct), whether or not the author
 -- used it: a carer names the patient's treatment, and advice names someone else's. A post that only
 -- asks questions ("has anyone tried LDN?") names none, as extraction drops it. A
--- treatment_reports row is the author's own use.
+-- treatment_reports row is the author's own use. Like treatment, which it refers to, it is rebuilt by
+-- each canonicalization (utilities.db.replace_mentions) rather than kept per run: a rerun replaces
+-- the rows of the posts it covers.
 CREATE TABLE treatment_mentions (
     post_id TEXT NOT NULL REFERENCES posts(post_id),
     drug_id INTEGER NOT NULL REFERENCES treatment(id),
