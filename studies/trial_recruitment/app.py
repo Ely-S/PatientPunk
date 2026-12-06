@@ -16,7 +16,7 @@ import streamlit as st
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from search import Criteria, Person, load_people, search  # noqa: E402
+from search import SEVERITIES, SEXES, Criteria, Person, load_people, search  # noqa: E402
 from utilities.db import open_db  # noqa: E402
 
 ROLE_LABELS = {"patient": "Patients", "carer": "Carers", "unclear": "Role unclear"}
@@ -35,7 +35,7 @@ def load_study(db_path: Path, modified: float) -> tuple[list[Person], str]:
         model = conn.execute("SELECT json_extract(config, '$.model') FROM extraction_runs "
                              "WHERE extraction_type = 'demographics' ORDER BY run_id DESC").fetchone()
         day = lambda seconds: datetime.fromtimestamp(seconds, UTC).strftime("%d %b %Y") if seconds else "?"
-        summary = f"{posts:,} posts and comments, {day(first)} to {day(last)}, read by {model[0] if model else 'no model yet'}"
+        summary = f"{posts:,} posts and comments, {day(first)} to {day(last)}, read by {model[0] if model and model[0] else 'no model yet'}"
         return load_people(conn), summary
 
 
@@ -72,13 +72,13 @@ def criteria_form(people: list[Person]) -> Criteria:
         st.subheader("Patient")
         limit_age = st.toggle("Limit age")
         age_min, age_max = st.slider("Age", 0, 100, (50, 80), disabled=not limit_age)
-        sexes = st.pills("Sex", ["female", "male", "non-binary"], selection_mode="multi", format_func=str.capitalize)
+        sexes = st.pills("Sex", SEXES, selection_mode="multi", format_func=str.capitalize)
         conditions = st.multiselect("Conditions", common(people, "condition"), accept_new_options=True,
                                     placeholder="Pick or type, for example PDAC",
                                     help="Matches whole words of a condition's name, or of its canonical name, "
                                          "as the pipeline's condition filter does.")
         any_condition = st.segmented_control("Conditions needed", ["All", "Any"], default="All") == "Any"
-        severities = st.pills("Severity, when stated", ["mild", "moderate", "severe"], selection_mode="multi",
+        severities = st.pills("Severity, when stated", SEVERITIES, selection_mode="multi",
                               format_func=str.capitalize)
         treatments = st.multiselect("Treatments tried", common(people, "treatment"), accept_new_options=True,
                                     placeholder="Pick or type, for example folfirinox",
