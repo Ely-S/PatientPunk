@@ -30,8 +30,8 @@ import yaml  # noqa: E402
 from utilities import MODEL_FAST, MODEL_STRONG, ROOT, data_root, get_git_commit, git_is_dirty, log, run_settings  # noqa: E402
 
 TODO = ("TODO: fill in database.purpose, inputs, processing, validation.checks, environment.config_and_prompts "
-        "and environment.nonsecret_overrides, and add any command run outside the pipeline's entry points "
-        "(docs/database-provenance.md)")
+        "and environment.nonsecret_overrides, add files outside the repository to code.code_outside_commit, and "
+        "add any command run outside the pipeline's entry points (docs/database-provenance.md)")
 _run: dict = {}  # the entry point recorded() wraps: its stage, then its database and command once writes() names them
 
 
@@ -76,21 +76,26 @@ def _code(commit: str) -> dict:
             "commit_url": f"{repository}/commit/{commit}",
             "commit_on_github": bool(_git("branch", "--remotes", "--contains", commit)),  # as this clone last fetched
             "working_tree": {True: "dirty", False: "clean"}.get(git_is_dirty(), "unknown"),
-            "code_outside_commit": [  # the tracked files that differ from the commit; -z: names unquoted
+            "code_outside_commit": [  # changed tracked files and untracked ones; -z: names unquoted
                 {"path": f"repo:{name}", "sha256": _sha256(ROOT / name) if (ROOT / name).exists() else "deleted"}
-                for name in _git("diff", "--name-only", "-z", "HEAD").split("\0") if name]}
+                for name in (_git("diff", "--name-only", "-z", "HEAD") + "\0"
+                             + _git("ls-files", "--others", "--exclude-standard", "-z")).split("\0") if name]}
 
 
 def _new_record(db: Path, code: dict) -> dict:
-    blob = f"{code['repository']}/blob/{code['commit_sha']}"
+    changed = {entry["path"] for entry in code["code_outside_commit"]}
+
+    def linked(name: str) -> str:  # the commit's copy on GitHub, unless the file here differs from it
+        where = f"repo:{name}" if f"repo:{name}" in changed else f"{code['repository']}/blob/{code['commit_sha']}/{name}"
+        return f"{where}, SHA-256 {_sha256(ROOT / name)}"
+
     return {
         "schema_version": 1, "record_kind": "database_provenance", "record_method": "contemporaneous",
         "database": {"filename": db.name, "purpose": None, "run_id": f"{db.stem}-{_now()[:10]}", "status": "running",
                      "started_utc": _now(), "completed_utc": None, "supersedes": None},
         "code": code,
         "environment": {"os": platform.platform(), "runtime": f"Python {platform.python_version()}",
-                        "dependency_lockfile": f"{blob}/uv.lock, SHA-256 {_sha256(ROOT / 'uv.lock')}",
-                        "schema": f"{blob}/schema.sql, SHA-256 {_sha256(ROOT / 'schema.sql')}",
+                        "dependency_lockfile": linked("uv.lock"), "schema": linked("schema.sql"),
                         "config_and_prompts": [],
                         "model": {key: value for key, value in run_settings().items() if key != "git_dirty"}
                                  | {"model_fast": MODEL_FAST, "model_strong": MODEL_STRONG},  # git_dirty is code's
