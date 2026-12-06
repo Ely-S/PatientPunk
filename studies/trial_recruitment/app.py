@@ -157,7 +157,8 @@ def main() -> None:
         st.error(f"No database at {db_path}. Start the page with -- --db <path>, for a database built with the main "
                  "pipeline: see the study's README.md.")
         st.stop()
-    people, summary = load_study(db_path, db_path.stat().st_mtime)
+    wal = db_path.with_name(f"{db_path.name}-wal")  # a run still writing changes this, not the database file
+    people, summary = load_study(db_path, max(path.stat().st_mtime for path in (db_path, wal) if path.exists()))
     with closing(open_db(db_path)) as conn:
         result = search(conn, people, criteria_form(people))
 
