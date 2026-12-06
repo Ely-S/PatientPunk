@@ -45,7 +45,7 @@ def role_label(person: Person) -> str:
 
 def common(people: list[Person], kind: str, top: int = 60) -> list[str]:
     """The names most people have, to offer as suggestions."""
-    counts = Counter(f.value for p in people for f in p.facts if f.field == kind)
+    counts = Counter(fact.value for person in people for fact in person.facts if fact.field == kind)
     return [name for name, _ in counts.most_common(top)]
 
 
@@ -54,7 +54,7 @@ def bars(counts: dict[str, int], height_per_bar: int = 34) -> go.Figure:
     color = "#338ced" if st.context.theme.type == "dark" else "#257de0"
     figure = go.Figure(go.Bar(
         x=list(counts.values()), y=list(counts), orientation="h", width=0.55,
-        marker={"color": color, "cornerradius": 4}, text=[f"{n:,}" for n in counts.values()],
+        marker={"color": color, "cornerradius": 4}, text=[f"{count:,}" for count in counts.values()],
         textposition="outside", cliponaxis=False, hovertemplate="%{y}: %{x:,} people<extra></extra>"))
     figure.update_layout(
         height=height_per_bar * len(counts) + 24, margin={"l": 0, "r": 48, "t": 4, "b": 4}, showlegend=False,
@@ -117,12 +117,13 @@ def criteria_form(people: list[Person]) -> Criteria:
 
 def people_table(people: list[Person]) -> pd.DataFrame:
     return pd.DataFrame([{
-        "Username": p.label, "Role": role_label(p),
-        "Patient": "the author" if p.role == "patient" else p.relation or "", "Sex": p.sex or "",
-        "Age": "" if p.age is None else f"{p.age:.0f}", "Lives in": ", ".join(filter(None, (p.city, p.location))),
-        "Conditions": p.named("condition"), "Treatments tried": p.named("treatment"), "Posts": p.posts,
-        "Last active": p.last_active, "Newest post": p.url,
-    } for p in people])
+        "Username": person.label, "Role": role_label(person),
+        "Patient": "the author" if person.role == "patient" else person.relation or "", "Sex": person.sex or "",
+        "Age": "" if person.age is None else f"{person.age:.0f}",
+        "Lives in": ", ".join(filter(None, (person.city, person.location))),
+        "Conditions": person.named("condition"), "Treatments tried": person.named("treatment"), "Posts": person.posts,
+        "Last active": person.last_active, "Newest post": person.url,
+    } for person in people])
 
 
 def show_person(person: Person) -> None:
@@ -134,10 +135,13 @@ def show_person(person: Person) -> None:
         st.subheader(f"Person {person.label}")
     st.caption(f"{role_label(person)}.{who} "
                f"{person.posts} post{'' if person.posts == 1 else 's'}, last active {person.last_active}.")
+    def order(fact) -> int:  # as FIELD_LABELS lists the fields
+        return list(FIELD_LABELS).index(fact.field) if fact.field in FIELD_LABELS else len(FIELD_LABELS)
+
     facts = pd.DataFrame([{
-        "What": FIELD_LABELS.get(f.field, f.field), "Value": f.value, "Detail": f.detail or "",
-        "In the author's words": f.quote or "", "Post": f.url,
-    } for f in sorted(person.facts, key=lambda f: list(FIELD_LABELS).index(f.field) if f.field in FIELD_LABELS else 99)])
+        "What": FIELD_LABELS.get(fact.field, fact.field), "Value": fact.value, "Detail": fact.detail or "",
+        "In the author's words": fact.quote or "", "Post": fact.url,
+    } for fact in sorted(person.facts, key=order)])
     st.dataframe(facts, hide_index=True, width="stretch", column_config={
         "Post": st.column_config.LinkColumn(display_text="Open post"),
         "Detail": st.column_config.TextColumn(width="medium"),
@@ -150,9 +154,9 @@ def main() -> None:
         st.error("This page shows usernames beside health details, so it runs for this computer only. Start it from "
                  "studies/trial_recruitment, which sets that, or add --server.address localhost.")
         st.stop()
-    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("--db", type=Path, help="a recruitment database the main pipeline built")
-    db_path = ap.parse_args().db
+    parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    parser.add_argument("--db", type=Path, help="a recruitment database the main pipeline built")
+    db_path = parser.parse_args().db
     if db_path is None or not db_path.exists():
         st.error(f"No database at {db_path}. Start the page with -- --db <path>, for a database built with the main "
                  "pipeline: see the study's README.md.")
@@ -198,7 +202,7 @@ def main() -> None:
     st.caption("Select a row to see the author's own words for each value.")
     chosen = st.dataframe(
         table, hide_index=True, width="stretch", on_select="rerun", selection_mode="single-row",
-        key=f"people-{hash(tuple(p.person_id for p in result.people))}",  # a new result starts with no row picked
+        key=f"people-{hash(tuple(person.person_id for person in result.people))}",  # a new result starts with no row picked
         column_config={"Newest post": st.column_config.LinkColumn(display_text="Open post"),
                        "Conditions": st.column_config.TextColumn(width="medium"),
                        "Treatments tried": st.column_config.TextColumn(width="medium")})
