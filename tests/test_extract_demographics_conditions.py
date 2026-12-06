@@ -698,6 +698,7 @@ def test_unnamed_conditions_are_dropped_and_the_rest_kept():
     ("palpitations", "palpitation"), ("lack of concentration", "difficulty concentrating"),
     ("cranio-cervical instability", "craniocervical instability"), ("post concussion syndrome", "post-concussion syndrome"),
     ("hot flashes", "hot flash"), ("rashes", "rash"),
+    ("PDAC", "pancreatic cancer"), ("Pancreatic adenocarcinoma", "pancreatic cancer"), ("PanCan", "pancreatic cancer"),
     # not plurals, so not folded
     ("POTS", "pots"), ("MS", "ms"), ("lupus", "lupus"), ("diabetes", "diabetes"), ("shingles", "shingles"),
     ("herpes", "herpes"), ("mitosis", "mitosis"), ("arthritis", "arthritis"), ("chills", "chills"),

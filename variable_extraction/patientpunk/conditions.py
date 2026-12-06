@@ -25,6 +25,8 @@ _CONDITION_ALIASES = {
     "post-concussion syndrome": ("post concussion syndrome", "postconcussion syndrome"),
     "dark circles": ("dark circles under eyes", "dark circles under the eyes"),
     "burning eyes": ("eye burning",),
+    "pancreatic cancer": ("pdac", "pancreatic adenocarcinoma", "pancreatic ductal adenocarcinoma", "pancreas cancer",
+                          "cancer of the pancreas", "pancan"),
 }
 # A plural is one condition with its singular ("headaches" is headache). Listed, not a rule, because
 # many names end in s without being plurals: pots, ms, lupus, diabetes, herpes, shingles, mitosis.
