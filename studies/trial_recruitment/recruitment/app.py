@@ -143,8 +143,16 @@ def show_person(person: Person) -> None:
 
 def main() -> None:
     st.set_page_config(page_title="Trial recruitment search", page_icon=":material/person_search:", layout="wide")
+    if st.get_option("server.address") not in ("localhost", "127.0.0.1", "::1"):  # it names people
+        st.error("This page shows usernames beside health details, so it runs for this computer only. Start it from "
+                 "studies/trial_recruitment, which sets that, or add --server.address localhost.")
+        st.stop()
     subreddit = sys.argv[1] if len(sys.argv) > 1 else "pancreaticcancer"
-    db_path = study_dir(subreddit) / DATABASE
+    try:
+        db_path = study_dir(subreddit) / DATABASE
+    except ValueError as error:
+        st.error(str(error))
+        st.stop()
     if not db_path.exists():
         st.error(f"No database for r/{subreddit} at {db_path}. Build it with the main pipeline: see the study's README.md.")
         st.stop()

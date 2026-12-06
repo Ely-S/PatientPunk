@@ -25,8 +25,6 @@ dependencies = [
     "seaborn>=0.13",
     "statsmodels>=0.14",
     "openai>=2.45.0",
-    "typer>=0.29.3",
-    "rich>=15.0.0",
 ]
 
 # Runtime extras -- installable with pip: `pip install '.[cluster,openai]'`
@@ -44,9 +42,10 @@ openai = [
 dev = [
     "pytest>=8.0",
 ]
-ui = [
+ui = [  # studies/trial_recruitment: its command line and page
     "streamlit>=1.50",
     "plotly>=5.19",  # rounded bar corners
+    "typer>=0.29.3",
 ]
 
 # The importable package (patientpunk) lives under variable_extraction/.

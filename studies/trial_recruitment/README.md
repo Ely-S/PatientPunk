@@ -26,7 +26,7 @@ uv run python src/utilities/provenance.py finalize --db <data>/trial_recruitment
 - `--keep-usernames` keeps who to contact.
 - `--patient-role` reads who the patient is.
 - The treatment pipeline stores the treatments each post names.
-- Every step but the first two records itself in `recruitment_provenance.yaml`; `finalize` closes it. Fill in what it marks TODO, the two steps before the import included.
+- Every step but the first two records itself in `recruitment_provenance.yaml` (#253); `finalize` closes it. Fill in what it marks TODO, the two steps before the import included.
 - Each model step can run with `--dry-run` first, to see what it would send.
 - Each one skips what an earlier run read, so a stopped run is run again, not started over.
 
@@ -39,9 +39,8 @@ pipeline's personal-use prefilter.
 From `studies/trial_recruitment`, so the page picks up `.streamlit/config.toml`:
 
 ```
-uv sync --group ui
-uv run python run_recruitment.py pancreaticcancer --age-min 50 --condition "pancreatic cancer"
-uv run streamlit run recruitment/app.py -- pancreaticcancer
+uv run --group ui python run_recruitment.py pancreaticcancer --age-min 50 --condition "pancreatic cancer"
+uv run --group ui streamlit run recruitment/app.py -- pancreaticcancer
 ```
 
 ## Decisions

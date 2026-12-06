@@ -54,7 +54,11 @@ def search(
         problem = error.errors()[0]
         console.print(f"[red]{escape(' '.join(map(str, problem['loc'])) or 'criteria')}: {escape(problem['msg'])}[/red]")
         raise typer.Exit(1) from None
-    db = study_dir(subreddit) / DATABASE
+    try:
+        db = study_dir(subreddit) / DATABASE
+    except ValueError as error:
+        console.print(f"[red]{escape(str(error))}[/red]")
+        raise typer.Exit(1) from None
     if not db.exists():
         console.print(f"[red]{db} doesn't exist.[/red] Build it with the main pipeline first: see README.md.")
         raise typer.Exit(1)
