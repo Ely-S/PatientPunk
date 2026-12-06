@@ -5,6 +5,7 @@ import importlib
 import json
 import sqlite3
 import sys
+from contextlib import closing
 from pathlib import Path
 
 import pytest
@@ -122,3 +123,62 @@ def test_scrapers_give_no_author_hash_for_missing_authors(module, author):
     assert scraper.build_post(raw, [])["author_hash"] is None
     assert scraper.build_comment(raw)["author_hash"] is None
     assert scraper.build_post({**raw, "author": "someone"}, [])["author_hash"] == db_to_corpus.hash_username("someone")
+
+
+# ── Usernames, links and treatment mentions, for a study that contacts people ──
+
+@pytest.mark.parametrize("keep", [False, True])
+def test_transform_keeps_a_username_only_when_asked(keep):
+    import transform_arctic_shift as transform
+    named, gone = {"id": "x", "author": "someone", "created_utc": 1}, {"id": "y", "author": "[deleted]", "created_utc": 1}
+    post, comment = transform.build_post(named, [], keep), transform.build_comment(gone, keep)
+    assert (post.get("author"), "author" in comment, comment.get("author")) == (("someone", True, None) if keep else (None, False, None))
+
+
+def test_a_corpus_without_usernames_keeps_no_links(tmp_path):
+    conn, _ = _db(tmp_path)  # CORPUS has urls but no author fields: a link would name the author
+    assert conn.execute("SELECT COUNT(metadata) FROM posts").fetchone() == (0,)
+
+
+def test_import_stores_usernames_and_links(tmp_path):
+    corpus = [{**CORPUS[0], "author": None, "url": "https://reddit.com/r/cfs/comments/p1/gone/",
+               "comments": [{**c, "author": "someone" if c["author_hash"] else None} for c in CORPUS[0]["comments"]]}]
+    conn, _ = _db(tmp_path, corpus)
+    assert dict(conn.execute("SELECT user_id, username FROM usernames")) == {REAL: "someone"}
+    assert dict(conn.execute("SELECT post_id, json_extract(metadata, '$.url') FROM posts")) == {
+        "p1": "https://reddit.com/r/cfs/comments/p1/gone/", "c1": "https://reddit.com/r/cfs/comments/p1/gone/c1/",
+        "c2": "https://reddit.com/r/cfs/comments/p1/gone/c2/"}
+    later = tmp_path / "later.json"  # a later corpus without usernames keeps the stored one
+    later.write_text(json.dumps(CORPUS), encoding="utf-8")
+    import_reddit_posts(conn, later, subreddit="cfs")
+    assert conn.execute("SELECT username FROM usernames WHERE user_id = ?", (REAL,)).fetchone() == ("someone",)
+
+
+@pytest.mark.parametrize("named", [False, True])
+def test_a_database_from_before_the_usernames_table_still_imports(tmp_path, named):
+    corpus = [{**CORPUS[1], **({"author": "someone"} if named else {})}]
+    conn, _ = _db(tmp_path, [])
+    conn.execute("DROP TABLE usernames")
+    (tmp_path / "subreddit_posts.json").write_text(json.dumps(corpus), encoding="utf-8")
+    import_reddit_posts(conn, tmp_path / "subreddit_posts.json", subreddit="cfs")
+    tables = {row[0] for row in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
+    assert ("usernames" in tables) is named and conn.execute("SELECT COUNT(*) FROM posts").fetchone() == (1,)
+
+
+def test_a_rerun_of_canonicalization_replaces_a_posts_mentions(tmp_path):
+    from patientpunk.db import init_db
+
+    from utilities.db import replace_mentions, upsert_treatments
+    db = tmp_path / "posts.db"
+    with closing(init_db(db)) as conn, conn:
+        conn.execute("INSERT INTO users VALUES ('u', 'cfs', 0)")
+        conn.execute("INSERT INTO posts (post_id, user_id, body_text, scraped_at) VALUES ('p1', 'u', 'text', 0)")
+    upsert_treatments(db, {"ldn", "low dose naltrexone", "folfirinox"})
+    assert replace_mentions(db, [{"id": "p1", "drugs_direct": ["low dose naltrexone", "folfirinox"], "drugs_context": []}]) == 2
+    assert replace_mentions(db, [{"id": "p1", "drugs_direct": ["ldn"], "drugs_context": ["folfirinox"]}]) == 1
+    assert replace_mentions(db, [{"id": "p1", "drugs_direct": ["folfirinox", "ldn"]}], "folfirinox") == 1  # a --drug run
+    assert replace_mentions(db, [{"id": "p1", "drugs_direct": ["ldn"]}], "folfirinox") == 0  # no longer named: removed
+    assert replace_mentions(db, [{"id": "p1", "drugs_direct": ["folfirinox", "ldn"]}], "folfirinox") == 1
+    with sqlite3.connect(db) as conn:
+        assert sorted(conn.execute("SELECT t.canonical_name FROM treatment_mentions m JOIN treatment t ON t.id = m.drug_id")) == [
+            ("folfirinox",), ("ldn",)]

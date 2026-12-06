@@ -117,6 +117,7 @@ def test_run_reports_aggregated_split_and_failure_counts(monkeypatch, tmp_path):
     log = Mock()
     monkeypatch.setattr(canon, "canonicalize_batch", Mock(return_value=result))
     monkeypatch.setattr(canon, "upsert_treatments", lambda *_: 2)
+    monkeypatch.setattr(canon, "replace_mentions", lambda *_: 0)
     monkeypatch.setattr(canon, "log", log)
 
     assert canon.run_canonicalization(config) == result.mapping
