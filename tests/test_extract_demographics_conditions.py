@@ -784,6 +784,8 @@ def test_a_role_quote_the_post_does_not_contain_is_asked_again():
     assert len(demographics.parse_patient_role(reply.replace("dad", "dad’s"), "my dad's\nwas diagnosed")) == 2  # a straightened apostrophe
     with pytest.raises(demographics.LLMParseError):
         demographics.parse_patient_role(reply, "My father was diagnosed in May")
+    with pytest.raises(demographics.LLMParseError):  # a quote of punctuation alone is in no post's words
+        demographics.parse_patient_role(json.dumps({"role": claim("carer", "...")}), "My dad was diagnosed in May")
 
 
 def test_the_role_prompt_asks_for_every_field_the_parser_reads():
