@@ -12,8 +12,9 @@ CREATE TABLE users (
 );
 
 -- A user's Reddit username, kept only from a corpus made with --keep-usernames, for a study that
--- has to contact people. Apart from users so that DROP TABLE usernames takes every name out of a
--- copy before it is shared.
+-- has to contact people; posts.metadata then also holds each post's link, which names its author
+-- too. Apart from users, so a copy is made shareable with DROP TABLE usernames and
+-- UPDATE posts SET metadata = json_remove(metadata, '$.url').
 CREATE TABLE usernames (
     user_id  TEXT PRIMARY KEY REFERENCES users(user_id),
     username TEXT NOT NULL
@@ -28,7 +29,7 @@ CREATE TABLE posts (
     flair   TEXT,
     post_date  INTEGER,
     scraped_at INTEGER NOT NULL,
-    metadata   TEXT                 -- JSON: url (the post or comment on Reddit), score, etc.
+    metadata   TEXT                 -- JSON: url (the post or comment on Reddit, only with usernames), score, etc.
 );
 
 CREATE INDEX idx_posts_user ON posts(user_id);

@@ -25,7 +25,7 @@ class PostRow(NamedTuple):
     flair: str | None
     post_date: int | None
     scraped_at: int
-    url: str | None  # the post or comment on Reddit, kept in posts.metadata
+    url: str | None  # the post or comment on Reddit, kept in posts.metadata only with its username: it names the author
 
 
 log = logging.getLogger(__name__)
@@ -110,7 +110,7 @@ def import_reddit_posts(conn: sqlite3.Connection, input_path: Path, subreddit: s
             post_id=post["post_id"], title=post.get("title"), parent_id=None,
             user_id=author, body_text=post.get("body") or "",
             flair=post.get("flair"), post_date=to_epoch(post.get("created_utc")),
-            scraped_at=now, url=post.get("url"),
+            scraped_at=now, url=post.get("url") if "author" in post else None,
         ))
         for comment in post.get("comments", []):
             c_author = comment.get("author_hash") or DELETED_USER_ID
@@ -123,7 +123,8 @@ def import_reddit_posts(conn: sqlite3.Connection, input_path: Path, subreddit: s
                 post_date=to_epoch(comment.get("created_utc")), scraped_at=now,
                 # A comment's own link: its post's plus the comment id. Its thread can't be found from
                 # parent_id once a parent falls outside the corpus.
-                url=f"{post['url'].rstrip('/')}/{strip_reddit_prefix(comment['comment_id'])}/" if post.get("url") else None,
+                url=(f"{post['url'].rstrip('/')}/{strip_reddit_prefix(comment['comment_id'])}/"
+                     if post.get("url") and "author" in comment else None),
             ))
 
     if usernames:
