@@ -22,6 +22,15 @@ CREATE TABLE IF NOT EXISTS contacts (
 """
 
 
+def is_record(path: Path) -> bool:
+    """Whether ``path`` is a contact record, or the empty file that starts one: not the recruitment database
+    or another given by mistake, which would gain a contacts table and show nobody as contacted."""
+    if path.stat().st_size == 0:
+        return True
+    with closing(open_db(path)) as conn:
+        return {name for (name,) in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")} == {"contacts"}
+
+
 def statuses(path: Path) -> dict[str, tuple[str, int]]:
     """{lower-case username: (status, time)}. An opt-out outranks any message, whatever the order."""
     with closing(open_db(path)) as conn:

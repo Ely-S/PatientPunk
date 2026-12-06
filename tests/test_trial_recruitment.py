@@ -204,3 +204,12 @@ def test_an_opt_out_outranks_a_message_and_names_ignore_case(tmp_path):
         "ann_58": "opted out", "bob": "messaged"}
     with pytest.raises(sqlite3.IntegrityError):
         contacts.record(path, "cy", "maybe later")
+    assert contacts.is_record(path)
+
+
+def test_only_a_contact_record_or_an_empty_file_is_taken_for_one(conn, tmp_path):
+    import contacts
+    new = tmp_path / "new.db"
+    new.write_bytes(b"")  # as the README's command creates it
+    assert contacts.is_record(new)
+    assert not contacts.is_record(tmp_path / "recruitment.db")  # the recruitment database, given by mistake

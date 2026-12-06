@@ -234,8 +234,9 @@ def main() -> None:
     parser.add_argument("--contacts", type=Path, help="who was messaged or opted out; one for every community")
     args = parser.parse_args()
     db_path, contacts_path = args.db, args.contacts
-    if db_path is None or not db_path.exists() or contacts_path is None or not contacts_path.exists():
-        st.error(f"No database at {db_path}, or no contacts record at {contacts_path}. Start the page with -- --db "
+    if (db_path is None or not db_path.exists() or contacts_path is None or not contacts_path.exists()
+            or not contacts.is_record(contacts_path)):
+        st.error(f"No database at {db_path}, or no contact record at {contacts_path}. Start the page with -- --db "
                  "<path> --contacts <path>; the study's README.md says how to build the one and create the other.")
         st.stop()
     wal = db_path.with_name(f"{db_path.name}-wal")  # a run still writing changes this, not the database file
