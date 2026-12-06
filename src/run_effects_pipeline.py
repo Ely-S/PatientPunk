@@ -32,13 +32,13 @@ def main() -> None:
     parser.add_argument("--domains-file", type=str, default=None,
                         help="Text file of effect domains, one per line (default: the built-in list)")
     args = parser.parse_args()
-    from utilities.provenance import writes
-
-    writes(Path(args.db))  # this command goes into the database's provenance YAML
     options = step_kwargs(parser, args)  # list-file errors surface before a client is built
     domains = read_list_file(parser, args, "domains_file") or DOMAINS
     if "overall" not in {d.lower() for d in domains}:
         parser.error('--domains-file must include "overall": the prompt files a verdict that names no symptom under it')
+    from utilities.provenance import writes
+
+    writes(Path(args.db))  # this command goes into the database's provenance YAML
 
     summary = run_effects_extraction(get_client(), Path(args.db), args.drug, domains=domains, **options)
     log.info(

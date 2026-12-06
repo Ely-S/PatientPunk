@@ -431,13 +431,13 @@ def main():
                         help="Print how many posts (one model call each), users and approximate input tokens a run would "
                              "send, then exit without calling the model")
     args = parser.parse_args()
-    from utilities.provenance import writes
-
-    writes(args.db)  # this command goes into the database's provenance YAML
     if args.limit < 0:
         parser.error("--limit must be nonnegative")
     if args.reread and args.limit:
         parser.error("--reread reads every post; it can't be combined with --limit")
+    from utilities.provenance import writes
+
+    writes(args.db)  # this command goes into the database's provenance YAML
     plan = run_demographics(args.db, limit=args.limit, reread=args.reread, dry_run=args.dry_run)
     if args.dry_run:
         print(plan)

@@ -28,10 +28,10 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Extract stated doses per treatment report")
     add_step_arguments(parser)
     args = parser.parse_args()
+    options = step_kwargs(parser, args)  # list-file errors surface before a client is built
     from utilities.provenance import writes
 
     writes(Path(args.db))  # this command goes into the database's provenance YAML
-    options = step_kwargs(parser, args)  # list-file errors surface before a client is built
 
     summary = run_dose_extraction(get_client(), Path(args.db), args.drug, **options)
     log.info(

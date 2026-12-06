@@ -14,7 +14,7 @@ The pipeline's entry points (`import_posts.py`, `extract_demographics_conditions
 - Each appends its command, from named roots, with its times, exit code and commit. A failed or interrupted command marks the record so until the next one. A `--dry-run` is recorded too, since a step may add missing tables before it plans; `--help` isn't. Any run on a finalized database is refused.
 - After the last writer exits, `python src/utilities/provenance.py finalize --db <database>` does [Finalizing the database](#finalizing-the-database): it checkpoints, checks integrity, hashes, records table counts and run IDs, and closes the record as `completed`. It refuses a database with unmerged writes.
 
-What only a person knows is left in the empty shapes below, with a `TODO` in `comments`: purpose, inputs, processing, validation checks, config and prompts, and overrides. So do commands run outside these entry points, such as creating the database from `schema.sql` or a hand correction. Fill those in before handing the database off.
+What only a person knows is left in the empty shapes below, with a `TODO` in `comments`: purpose, inputs, processing, validation checks, config and prompts, and overrides. Commands run outside these entry points, such as creating the database from `schema.sql` or a hand correction, are left for them too. Fill those in before handing the database off.
 
 ## Required evidence
 

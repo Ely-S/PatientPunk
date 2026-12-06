@@ -125,10 +125,6 @@ def main():
              "drop to 3-4 if you see 30s+ stalls between log lines.",
     )
     args = parser.parse_args()
-    from utilities.provenance import writes
-
-    writes(Path(args.db))  # this command goes into the database's provenance YAML
-
     # --drug-file: a hand-curated alias list, first non-blank line is the
     # canonical target. Validate aggressively so an empty / unreadable file
     # doesn't silently disable targeting and fall back to a full-corpus run.
@@ -169,6 +165,9 @@ def main():
                 f"--drug-exclude-file {exclude_file_path} contains no non-blank lines"
             )
 
+    from utilities.provenance import writes
+
+    writes(Path(args.db))  # this command goes into the database's provenance YAML
     output_dir = Path(args.output_dir)
     output_dir.mkdir(parents=True, exist_ok=True)
 

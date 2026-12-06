@@ -92,7 +92,8 @@ def _new_record(db: Path, code: dict) -> dict:
                         "dependency_lockfile": f"{blob}/uv.lock, SHA-256 {_sha256(ROOT / 'uv.lock')}",
                         "schema": f"{blob}/schema.sql, SHA-256 {_sha256(ROOT / 'schema.sql')}",
                         "config_and_prompts": [],
-                        "model": run_settings() | {"model_fast": MODEL_FAST, "model_strong": MODEL_STRONG},
+                        "model": {key: value for key, value in run_settings().items() if key != "git_dirty"}
+                                 | {"model_fast": MODEL_FAST, "model_strong": MODEL_STRONG},  # git_dirty is code's
                         "nonsecret_overrides": []},
         "inputs": [], "processing": {}, "commands": [], "output": None, "validation": {"checks": []},
         "publication": {"status": "local", "s3_uri": None, "s3_version_id": None, "uploaded_utc": None,
@@ -132,10 +133,11 @@ def writes(db: Path) -> None:
     commit = get_git_commit()
     code = _code(commit)
     record = _load(db) if exists else _new_record(db, code)
-    record["code"] = code  # the code of the newest command; each command keeps its own commit
     command = {"stage": _run["stage"], "cwd": named(Path.cwd()), "command": shlex.join(["python", *map(_arg, sys.argv)]),
                "shell": Path(os.environ.get("SHELL") or "unknown").name,  # COMSPEC names cmd.exe even under PowerShell
-               "started_utc": _now(), "ended_utc": None, "exit_code": None, "commit": commit, "log": None}
+               "started_utc": _now(), "ended_utc": None, "exit_code": None, "log": None,
+               # A later command may run other code than the first, which the record's code section describes.
+               "commit": commit, "working_tree": code["working_tree"], "code_outside_commit": code["code_outside_commit"]}
     for dead in (c for c in record["commands"] if c["exit_code"] is None):  # killed before its outcome was written
         dead["exit_code"] = "unknown: the process ended without recording one"
     record["commands"].append(command)
