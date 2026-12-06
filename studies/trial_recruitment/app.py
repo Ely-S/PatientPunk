@@ -174,9 +174,6 @@ def main() -> None:
     tiles[1].metric("Of all authors", f"{result.matched / max(len(people), 1):.1%}", help=f"{len(people):,} authors in the database")
     tiles[2].metric("Patients writing themselves", f"{roles.get('patient', 0):,}")
     tiles[3].metric("Patients written about by a carer", f"{roles.get('carer', 0):,}")
-    st.info("Every value here was read from public Reddit posts by a language model (LLM) and can be wrong. "
-            "Open the linked post and check the quote before contacting anyone.",
-            icon=":material/info:")
 
     funnel, breakdown = st.columns([3, 2], gap="large")
     with funnel:
