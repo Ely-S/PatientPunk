@@ -95,7 +95,8 @@ finds pancreatic cancer. Treatments match their canonical name.
    filtered on are excluded unless the search asks for them.
 
 8. **Data stays outside the checkout**, in `PatientPunk_data/trial_recruitment/<subreddit>/`
-   (or under `PATIENTPUNK_DATA`), as AGENTS.md requires.
+   (or under `PATIENTPUNK_DATA`), as AGENTS.md requires. The r/pancreaticcancer database and its
+   provenance YAML are published in the private bucket at `s3://patientpunk/trials/pancreatic_cancer/`.
 
 ## Consequences
 
@@ -111,6 +112,7 @@ finds pancreatic cancer. Treatments match their canonical name.
 - The transform drops a comment whose post isn't in the downloaded posts file (a reply to an older
   thread). Download posts from earlier than comments to keep more of them.
 - The database and every download name real people next to what they wrote about their health.
-  They stay on the machine that built them, never in the repository or shared storage.
+  They stay out of the repository: the published copy is in the private bucket only, and any other
+  copy stays on the machine that built it.
 - Whether and how to contact anyone (the community's rules, Reddit's terms, ethics review) is
   outside this code.
