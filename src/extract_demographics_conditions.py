@@ -327,7 +327,7 @@ def run_patient_roles(db_path: Path, *, dry_run: bool = False) -> dict:
                 else:
                     record(post_id, [])  # nothing to read: recorded as read without a model call
 
-        for n, (post_id, claims) in enumerate(_in_parallel(get_client(), jobs(), read_patient_role), start=1):
+        for done, (post_id, claims) in enumerate(_in_parallel(get_client(), jobs(), read_patient_role), start=1):
             if claims is None:
                 counts["posts_failed"] += 1
             elif claims is BLOCKED:
@@ -335,7 +335,7 @@ def run_patient_roles(db_path: Path, *, dry_run: bool = False) -> dict:
                 counts["posts_blocked"] += 1
             else:
                 record(post_id, claims)
-            if n % COMMIT_EVERY == 0:
+            if done % COMMIT_EVERY == 0:
                 conn.commit()
                 log.info("Patient roles: read %d of %d posts (%d failed)", counts["posts_read"], len(posts),
                          counts["posts_failed"])
