@@ -177,6 +177,8 @@ def test_a_rerun_of_canonicalization_replaces_a_posts_mentions(tmp_path):
     assert replace_mentions(db, [{"id": "p1", "drugs_direct": ["low dose naltrexone", "folfirinox"], "drugs_context": []}]) == 2
     assert replace_mentions(db, [{"id": "p1", "drugs_direct": ["ldn"], "drugs_context": ["folfirinox"]}]) == 1
     assert replace_mentions(db, [{"id": "p1", "drugs_direct": ["folfirinox", "ldn"]}], "folfirinox") == 1  # a --drug run
+    assert replace_mentions(db, [{"id": "p1", "drugs_direct": ["ldn"]}], "folfirinox") == 0  # no longer named: removed
+    assert replace_mentions(db, [{"id": "p1", "drugs_direct": ["folfirinox", "ldn"]}], "folfirinox") == 1
     with sqlite3.connect(db) as conn:
         assert sorted(conn.execute("SELECT t.canonical_name FROM treatment_mentions m JOIN treatment t ON t.id = m.drug_id")) == [
             ("folfirinox",), ("ldn",)]
