@@ -229,7 +229,7 @@ CREATE TABLE patient_claims (
     field    TEXT NOT NULL CHECK (field IN ('role', 'relation', 'deceased', 'age', 'sex', 'condition')),
     value    TEXT NOT NULL,
     evidence TEXT NOT NULL,
-    PRIMARY KEY (post_id, field, value)
+    PRIMARY KEY (run_id, post_id, field, value)
 );
 
 -- The posts each demographics run read: the rule behind "a post's newest demographics read" below and
