@@ -20,7 +20,7 @@ from utilities import (
     TAGGED_MENTIONS, CANONICALIZED_MENTIONS, MODEL_STRONG, LLMParseError,
     resolve_aliases, llm_call, parse_json_object, log,
 )
-from utilities.db import upsert_treatments
+from utilities.db import replace_mentions, upsert_treatments
 from prompts.intervention_config import CANONICALIZE_COMPOUND_PROMPT
 
 BATCH_SIZE = 3500
@@ -171,6 +171,7 @@ def run_canonicalization(config: "PipelineConfig") -> dict[str, str]:
     all_canonical = {v for v in canon_map.values() if v.strip()}
     count = upsert_treatments(config.db_path, all_canonical, aliases_for)
     log.info(f"{count} treatments in database.")
+    log.info(f"{replace_mentions(config.db_path, tagged)} treatments named by their posts stored.")
 
     return canon_map
 
