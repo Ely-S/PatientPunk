@@ -479,7 +479,10 @@ def parse_json_response(text: str, kind: type | None = None) -> dict | list | No
 RETRY_DELAYS = (2, 5, 15, 30)
 
 # OpenRouter can report upstream failures inside a stream after returning HTTP 200.
-IN_BAND_TRANSIENT = ("provider_unavailable", "overloaded",
+# "internalservererror" is one host's 5xx ("Upstream error from <host>: litellm.InternalServerError:
+# ..."); OpenRouter picks a host for each request, so the retry usually reaches another. The
+# "Upstream error" prefix alone isn't matched: it also relays errors that would fail every time.
+IN_BAND_TRANSIENT = ("provider_unavailable", "overloaded", "internalservererror",
                      "no instances available", "temporarily unavailable")
 
 
