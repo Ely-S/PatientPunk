@@ -18,7 +18,10 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 from import_posts import DELETED_USER_ID
 from resolve_demographics import _resolve, canonical_place
 
-Role = Literal["patient", "carer", "unclear"]
+ROLES = ("patient", "carer", "unclear")
+SEXES = ("female", "male", "non-binary")  # as resolve_demographics.normalize_sex gives them
+SEVERITIES = ("mild", "moderate", "severe")  # as the demographics prompt asks for them
+Role = Literal[ROLES]
 
 
 class Criteria(BaseModel):
@@ -27,13 +30,13 @@ class Criteria(BaseModel):
     roles: set[Role] = {"patient", "carer"}
     age_min: float | None = Field(None, ge=0, allow_inf_nan=False)
     age_max: float | None = Field(None, ge=0, allow_inf_nan=False)
-    sexes: set[Literal["female", "male", "non-binary"]] = set()
+    sexes: set[Literal[SEXES]] = set()
     country: str = ""
     state: str = ""
     city: str = ""
     conditions: list[str] = []        # whole words of a name, or of its canonical name, as the pipeline's filter (#239)
     any_condition: bool = False       # one of the conditions is enough, instead of all
-    severities: set[Literal["mild", "moderate", "severe"]] = set()
+    severities: set[Literal[SEVERITIES]] = set()
     treatments: list[str] = []        # canonical treatment names, as stored (any case)
     any_treatment: bool = True
     reported_use_only: bool = False   # leave out treatments the person's posts only name

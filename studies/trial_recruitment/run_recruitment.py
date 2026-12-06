@@ -16,7 +16,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from pydantic import ValidationError  # noqa: E402
 
-from search import Criteria, Result, load_people, search  # noqa: E402
+from search import ROLES, SEVERITIES, SEXES, Criteria, Result, load_people, search  # noqa: E402
 
 
 def report(result: Result, shown: int = 20) -> str:
@@ -36,17 +36,17 @@ def report(result: Result, shown: int = 20) -> str:
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--db", type=Path, required=True, help="a recruitment database the main pipeline built")
-    ap.add_argument("--role", action="append", choices=["patient", "carer", "unclear"],
+    ap.add_argument("--role", action="append", choices=ROLES,
                     help="who the author is; repeat for several (default: patient and carer)")
     ap.add_argument("--age-min", type=float)
     ap.add_argument("--age-max", type=float)
-    ap.add_argument("--sex", action="append", choices=["female", "male", "non-binary"])
+    ap.add_argument("--sex", action="append", choices=SEXES)
     ap.add_argument("--country", default="")
     ap.add_argument("--state", default="")
     ap.add_argument("--city", default="")
     ap.add_argument("--condition", action="append", default=[], help="whole words of a condition's name; repeat for several")
     ap.add_argument("--any-condition", action="store_true", help="one of the conditions is enough, instead of all")
-    ap.add_argument("--severity", action="append", choices=["mild", "moderate", "severe"], help="when stated")
+    ap.add_argument("--severity", action="append", choices=SEVERITIES, help="when stated")
     ap.add_argument("--treatment", action="append", default=[], help="a canonical treatment name; repeat for several")
     ap.add_argument("--all-treatments", action="store_true", help="need every treatment, instead of any")
     ap.add_argument("--reported-only", action="store_true", help="count only the author's own reported use")
