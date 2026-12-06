@@ -126,3 +126,4 @@ def test_the_repository_url_never_keeps_credentials(db, monkeypatch):
     run(monkeypatch, db)
     assert record(db)["code"]["repository"] == "https://github.com/Ely-S/PatientPunk"
     assert isinstance(record(db)["code"]["code_outside_commit"], list)
+    assert "&id" not in db.with_name("posts_provenance.yaml").read_text(encoding="utf-8")  # no YAML aliases

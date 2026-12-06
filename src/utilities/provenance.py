@@ -64,6 +64,19 @@ def _git(*args: str) -> str:
         return ""
 
 
+_CODE = ("*.py", "*.sql", "*.toml", "*.lock", "*.json", "*.txt", "*.md")  # untracked files a run may have used
+
+
+def _file(name: str) -> dict:
+    """A file outside the commit, with its SHA-256 when it can be read."""
+    path = ROOT / name
+    try:
+        sha256 = _sha256(path) if path.is_file() else "deleted" if not path.exists() else "not a file"
+    except OSError:
+        sha256 = "unreadable"
+    return {"path": f"repo:{name}", "sha256": sha256}
+
+
 def _yaml_path(db: Path) -> Path:
     return db.with_name(f"{db.stem}_provenance.yaml")
 
@@ -76,10 +89,10 @@ def _code(commit: str) -> dict:
             "commit_url": f"{repository}/commit/{commit}",
             "commit_on_github": bool(_git("branch", "--remotes", "--contains", commit)),  # as this clone last fetched
             "working_tree": {True: "dirty", False: "clean"}.get(git_is_dirty(), "unknown"),
-            "code_outside_commit": [  # changed tracked files and untracked ones; -z: names unquoted
-                {"path": f"repo:{name}", "sha256": _sha256(ROOT / name) if (ROOT / name).exists() else "deleted"}
-                for name in (_git("diff", "--name-only", "-z", "HEAD") + "\0"
-                             + _git("ls-files", "--others", "--exclude-standard", "-z")).split("\0") if name]}
+            "code_outside_commit": [  # changed tracked files and untracked code; -z: names unquoted
+                _file(name) for name in (_git("diff", "--name-only", "-z", "HEAD") + "\0"
+                                         + _git("ls-files", "--others", "--exclude-standard", "-z", "--", *_CODE)
+                                         ).split("\0") if name]}
 
 
 def _new_record(db: Path, code: dict) -> dict:
@@ -111,10 +124,15 @@ def _load(db: Path) -> dict:
     return yaml.safe_load(_yaml_path(db).read_text(encoding="utf-8"))
 
 
+class _Dumper(yaml.SafeDumper):
+    def ignore_aliases(self, data: object) -> bool:
+        return True  # write a shared list out in full each time: an alias would tie a person's edit to both
+
+
 def _save(db: Path, record: dict) -> None:
     """Write through a temporary file, so an interrupted write never leaves half a YAML."""
     tmp = _yaml_path(db).with_suffix(".yaml.tmp")
-    tmp.write_text(yaml.safe_dump(record, sort_keys=False, allow_unicode=True, width=110), encoding="utf-8")
+    tmp.write_text(yaml.dump(record, Dumper=_Dumper, sort_keys=False, allow_unicode=True, width=110), encoding="utf-8")
     tmp.replace(_yaml_path(db))
 
 
