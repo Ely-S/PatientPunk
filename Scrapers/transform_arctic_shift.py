@@ -9,7 +9,8 @@ Arctic Shift's download tool produces two separate NDJSON files:
 This script:
   1. Reads both files (supports .zst compressed or plain .jsonl/.ndjson)
   2. Groups comments under their parent posts via link_id
-  3. Hashes all usernames (SHA-256) for privacy
+  3. Hashes all usernames (SHA-256) for privacy; with --keep-usernames each item also keeps
+     its author's username, for a study that needs to contact people
   4. Outputs subreddit_posts.json in the same format as scrape_corpus.py
 
 Usage:
@@ -70,31 +71,36 @@ def open_ndjson(path: Path):
                         continue
 
 
-def build_comment(c: dict) -> dict:
+def _author(raw: dict, keep_username: bool) -> dict:
+    hashed = author_hash(raw.get("author"))
+    return {"author_hash": hashed, **({"author": raw["author"] if hashed else None} if keep_username else {})}
+
+
+def build_comment(comment: dict, keep_username: bool = False) -> dict:
     """Transform an Arctic Shift comment into our format."""
     return {
-        "comment_id": f"t1_{c.get('id', '')}",
-        "body": c.get("body", ""),
-        "author_hash": author_hash(c.get("author")),
-        "created_utc": utc_iso(c.get("created_utc", "")),
-        "score": c.get("score", 0),
-        "parent_id": c.get("parent_id", ""),
+        "comment_id": f"t1_{comment.get('id', '')}",
+        "body": comment.get("body", ""),
+        **_author(comment, keep_username),
+        "created_utc": utc_iso(comment.get("created_utc", "")),
+        "score": comment.get("score", 0),
+        "parent_id": comment.get("parent_id", ""),
     }
 
 
-def build_post(p: dict, comments: list[dict]) -> dict:
+def build_post(post: dict, comments: list[dict], keep_username: bool = False) -> dict:
     """Transform an Arctic Shift post into our format."""
     return {
-        "post_id": f"t3_{p.get('id', '')}",
-        "title": p.get("title", ""),
-        "body": p.get("selftext", ""),
-        "author_hash": author_hash(p.get("author")),
-        "created_utc": utc_iso(p.get("created_utc", "")),
-        "score": p.get("score", 0),
-        "num_comments_api": p.get("num_comments", 0),
+        "post_id": f"t3_{post.get('id', '')}",
+        "title": post.get("title", ""),
+        "body": post.get("selftext", ""),
+        **_author(post, keep_username),
+        "created_utc": utc_iso(post.get("created_utc", "")),
+        "score": post.get("score", 0),
+        "num_comments_api": post.get("num_comments", 0),
         "comments_fetched": len(comments),
-        "url": f"https://reddit.com{p.get('permalink', '')}",
-        "flair": p.get("link_flair_text"),
+        "url": f"https://reddit.com{post.get('permalink', '')}",
+        "flair": post.get("link_flair_text"),
         "comments": comments,
     }
 
@@ -114,6 +120,9 @@ Examples:
     parser.add_argument("--comments", required=True, type=Path, help="Path to comments NDJSON file (.ndjson, .jsonl, or .zst)")
     parser.add_argument("--output", type=Path, default=Path(__file__).parent.parent / "output" / "subreddit_posts.json", help="Output path (default: output/subreddit_posts.json)")
     parser.add_argument("--subreddit", default="covidlonghaulers", help="Subreddit name for filtering (default: covidlonghaulers)")
+    parser.add_argument("--keep-usernames", action="store_true",
+                        help="Also keep each author's Reddit username, so people can be contacted. The output and "
+                             "the database then name people: keep them out of Git and shared storage.")
     args = parser.parse_args()
 
     print(f"Reading posts from {args.posts}...")
@@ -145,7 +154,7 @@ Examples:
 
         # Only keep comments for posts we have
         if post_id in posts_by_id:
-            comments_by_post[post_id].append(build_comment(c))
+            comments_by_post[post_id].append(build_comment(c, args.keep_usernames))
             comment_count += 1
         else:
             skipped += 1
@@ -179,7 +188,7 @@ Examples:
         post_comments = comments_by_post.get(post_id, [])
         post_comments.sort(key=lambda c: c.get("created_utc", ""))
 
-        output.append(build_post(p, post_comments))
+        output.append(build_post(p, post_comments, args.keep_usernames))
 
     # Write output
     args.output.parent.mkdir(parents=True, exist_ok=True)

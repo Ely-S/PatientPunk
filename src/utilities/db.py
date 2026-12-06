@@ -98,6 +98,41 @@ def upsert_treatments(db_path: Path, drugs: set[str], aliases: dict[str, list[st
     return count
 
 
+# Kept identical to schema.sql, as REPORT_DOSES_DDL is, for a database created before these tables.
+USERNAMES_DDL = """
+CREATE TABLE IF NOT EXISTS usernames (
+    user_id  TEXT PRIMARY KEY REFERENCES users(user_id),
+    username TEXT NOT NULL
+);
+"""
+TREATMENT_MENTIONS_DDL = """
+CREATE TABLE IF NOT EXISTS treatment_mentions (
+    post_id TEXT NOT NULL REFERENCES posts(post_id),
+    drug_id INTEGER NOT NULL REFERENCES treatment(id),
+    PRIMARY KEY (post_id, drug_id)
+);
+"""
+
+
+def replace_mentions(db_path: Path, entries: list[dict], drug: str | None = None) -> int:
+    """Store the treatments each post names itself (drugs_direct), replacing what an earlier
+    canonicalization stored for those posts: a rerun can group names differently. With ``drug`` (a
+    --drug run, which canonicalizes only that one) only its mentions are replaced. Returns the
+    number of mentions stored."""
+    conn = open_db(db_path)
+    conn.executescript(TREATMENT_MENTIONS_DDL)
+    with conn:
+        only = "" if drug is None else " AND drug_id IN (SELECT id FROM treatment WHERE canonical_name = ?)"
+        conn.executemany(f"DELETE FROM treatment_mentions WHERE post_id = ?{only}",
+                         [(entry["id"],) if drug is None else (entry["id"], drug) for entry in entries])
+        stored = conn.executemany(
+            "INSERT OR IGNORE INTO treatment_mentions SELECT p.post_id, t.id FROM posts p, treatment t "
+            "WHERE p.post_id = ? AND t.canonical_name = ?",  # only posts in the database, as its reference needs
+            [(entry["id"], name) for entry in entries for name in entry.get("drugs_direct", []) if drug in (None, name)]).rowcount
+    conn.close()
+    return stored
+
+
 class ReportWriter:
     """Incremental writer for treatment_reports and the per-report tables (report_doses, report_effects).
 

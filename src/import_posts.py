@@ -25,6 +25,7 @@ class PostRow(NamedTuple):
     flair: str | None
     post_date: int | None
     scraped_at: int
+    metadata: str | None  # JSON {"url": the post or comment on Reddit}, only with its username: a link names the author
 
 
 log = logging.getLogger(__name__)
@@ -68,6 +69,11 @@ def align_parent_id(parent_id: str | None, prefixed: dict[str, bool]) -> str | N
     return parent_id if prefixed[parent_id[:2]] else strip_reddit_prefix(parent_id)
 
 
+def _link(url: str | None) -> str | None:
+    """posts.metadata for a row with a link, or None."""
+    return json.dumps({"url": url}) if url else None
+
+
 def extract_subreddit(url: str | None) -> str:
     if url and "/r/" in url:
         return url.split("/r/")[1].split("/")[0]
@@ -91,42 +97,56 @@ def import_reddit_posts(conn: sqlite3.Connection, input_path: Path, subreddit: s
                   for p in data for c in p.get("comments", [])),
     }
 
-    def add_user(author: str, sub: str) -> None:
+    usernames: dict[str, str] = {}  # only from a corpus made with --keep-usernames
+
+    def add_user(author: str, sub: str, username: str | None) -> None:
         if author not in seen_users:
             seen_users.add(author)
             users.append(UserRow(author, sub, now))
+        if username and author != DELETED_USER_ID:
+            usernames[author] = username
 
     for post in data:
         author = post.get("author_hash") or DELETED_USER_ID
         sub = subreddit or extract_subreddit(post.get("url"))
 
-        add_user(author, sub)
+        add_user(author, sub, post.get("author"))
         posts.append(PostRow(
             post_id=post["post_id"], title=post.get("title"), parent_id=None,
             user_id=author, body_text=post.get("body") or "",
             flair=post.get("flair"), post_date=to_epoch(post.get("created_utc")),
-            scraped_at=now,
+            scraped_at=now, metadata=_link(post.get("url") if "author" in post else None),
         ))
         for comment in post.get("comments", []):
             c_author = comment.get("author_hash") or DELETED_USER_ID
-            add_user(c_author, sub)
+            add_user(c_author, sub, comment.get("author"))
             posts.append(PostRow(
                 post_id=comment["comment_id"], title=None,
                 parent_id=align_parent_id(comment.get("parent_id"), prefixed),
                 user_id=c_author,
                 body_text=comment.get("body") or "", flair=None,
                 post_date=to_epoch(comment.get("created_utc")), scraped_at=now,
+                # A comment's own link: its post's plus the comment id. Its thread can't be found from
+                # parent_id once a parent falls outside the corpus.
+                metadata=_link(f"{post['url'].rstrip('/')}/{strip_reddit_prefix(comment['comment_id'])}/"
+                               if post.get("url") and "author" in comment else None),
             ))
 
+    if usernames:
+        from utilities.db import USERNAMES_DDL
+
+        conn.executescript(USERNAMES_DDL)  # usernames is missing from a database built before it
     with conn:
         conn.executemany(
             "INSERT OR IGNORE INTO users (user_id, source_subreddit, scraped_at) VALUES (?, ?, ?)",
             users,
         )
+        if usernames:  # an older database has no usernames table, and doesn't need one without them
+            conn.executemany("INSERT OR IGNORE INTO usernames (user_id, username) VALUES (?, ?)", usernames.items())
         # Only a repeated post_id is skipped; any other constraint failure raises instead of dropping the row.
         inserted = conn.executemany(
-            "INSERT INTO posts (post_id, title, parent_id, user_id, body_text, flair, post_date, scraped_at) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(post_id) DO NOTHING",
+            "INSERT INTO posts (post_id, title, parent_id, user_id, body_text, flair, post_date, scraped_at, metadata) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(post_id) DO NOTHING",
             posts,
         ).rowcount
         # Clean dangling parent_ids in SQL

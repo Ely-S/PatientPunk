@@ -117,6 +117,7 @@ def test_run_reports_aggregated_split_and_failure_counts(monkeypatch, tmp_path):
     log = Mock()
     monkeypatch.setattr(canon, "canonicalize_batch", Mock(return_value=result))
     monkeypatch.setattr(canon, "upsert_treatments", lambda *_: 2)
+    monkeypatch.setattr(canon, "replace_mentions", lambda *_: 0)
     monkeypatch.setattr(canon, "log", log)
 
     assert canon.run_canonicalization(config) == result.mapping
@@ -130,3 +131,25 @@ def test_run_reports_aggregated_split_and_failure_counts(monkeypatch, tmp_path):
     error = log.error.call_args.args
     assert "INCOMPLETE" in error[0]
     assert error[1:] == (1, 2, 50.0)
+
+
+def test_a_rerun_of_canonicalization_replaces_a_posts_mentions(tmp_path):
+    import sqlite3
+    from contextlib import closing
+
+    from patientpunk.db import init_db
+    from utilities.db import replace_mentions, upsert_treatments
+
+    db_path = tmp_path / "posts.db"
+    with closing(init_db(db_path)) as conn, conn:
+        conn.execute("INSERT INTO users VALUES ('u', 'cfs', 0)")
+        conn.execute("INSERT INTO posts (post_id, user_id, body_text, scraped_at) VALUES ('p1', 'u', 'text', 0)")
+    upsert_treatments(db_path, {"ldn", "low dose naltrexone", "folfirinox"})
+    assert replace_mentions(db_path, [{"id": "p1", "drugs_direct": ["low dose naltrexone", "folfirinox"], "drugs_context": []}]) == 2
+    assert replace_mentions(db_path, [{"id": "p1", "drugs_direct": ["ldn"], "drugs_context": ["folfirinox"]}]) == 1
+    assert replace_mentions(db_path, [{"id": "p1", "drugs_direct": ["folfirinox", "ldn"]}], "folfirinox") == 1  # a --drug run
+    assert replace_mentions(db_path, [{"id": "p1", "drugs_direct": ["ldn"]}], "folfirinox") == 0  # no longer named: removed
+    with sqlite3.connect(db_path) as conn:
+        # The --drug run removed only its own drug.
+        assert list(conn.execute("SELECT t.canonical_name FROM treatment_mentions m JOIN treatment t ON t.id = m.drug_id")) == [
+            ("ldn",)]

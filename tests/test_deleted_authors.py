@@ -122,3 +122,38 @@ def test_scrapers_give_no_author_hash_for_missing_authors(module, author):
     assert scraper.build_post(raw, [])["author_hash"] is None
     assert scraper.build_comment(raw)["author_hash"] is None
     assert scraper.build_post({**raw, "author": "someone"}, [])["author_hash"] == db_to_corpus.hash_username("someone")
+
+
+# ── Usernames, links and treatment mentions, for a study that contacts people ──
+
+@pytest.mark.parametrize("keep", [False, True])
+def test_transform_keeps_a_username_only_when_asked(keep):
+    import transform_arctic_shift as transform
+    named, gone = {"id": "x", "author": "someone", "created_utc": 1}, {"id": "y", "author": "[deleted]", "created_utc": 1}
+    post, comment = transform.build_post(named, [], keep), transform.build_comment(gone, keep)
+    assert (post.get("author"), "author" in comment, comment.get("author")) == (("someone", True, None) if keep else (None, False, None))
+
+
+def test_a_corpus_without_usernames_keeps_no_links(tmp_path):
+    conn, _ = _db(tmp_path)  # CORPUS has urls but no author fields: a link would name the author
+    assert conn.execute("SELECT COUNT(metadata) FROM posts").fetchone() == (0,)
+
+
+def test_import_stores_usernames_and_links(tmp_path):
+    corpus = [{**CORPUS[0], "author": None, "url": "https://reddit.com/r/cfs/comments/p1/gone/",
+               "comments": [{**c, "author": "someone" if c["author_hash"] else None} for c in CORPUS[0]["comments"]]}]
+    conn, _ = _db(tmp_path, corpus)
+    assert dict(conn.execute("SELECT user_id, username FROM usernames")) == {REAL: "someone"}
+    assert dict(conn.execute("SELECT post_id, json_extract(metadata, '$.url') FROM posts")) == {
+        "p1": "https://reddit.com/r/cfs/comments/p1/gone/", "c1": "https://reddit.com/r/cfs/comments/p1/gone/c1/",
+        "c2": "https://reddit.com/r/cfs/comments/p1/gone/c2/"}
+
+
+def test_a_database_from_before_the_usernames_table_still_imports(tmp_path):
+    corpus = [{**CORPUS[1], "author": "someone"}]
+    conn, _ = _db(tmp_path, [])
+    conn.execute("DROP TABLE usernames")
+    (tmp_path / "subreddit_posts.json").write_text(json.dumps(corpus), encoding="utf-8")
+    import_reddit_posts(conn, tmp_path / "subreddit_posts.json", subreddit="cfs")
+    tables = {row[0] for row in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
+    assert "usernames" in tables and conn.execute("SELECT COUNT(*) FROM posts").fetchone() == (1,)
