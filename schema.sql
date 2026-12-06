@@ -177,9 +177,9 @@ CREATE VIEW IF NOT EXISTS user_profiles_latest AS
         WHERE up2.user_id = up.user_id AND r.extraction_type = 'demographics'
     );
 
--- A demographics run records here each post it read, including those with no claims, so
--- demographic_claims_latest takes each post's claims from its newest reading run and a re-read
--- that finds nothing retracts older claims without deleting them.
+-- A demographics run records here each post it read (so does a patient_role run), including
+-- those with no claims, so demographic_claims_latest takes each post's claims from its newest
+-- reading run and a re-read that finds nothing retracts older claims without deleting them.
 CREATE TABLE post_runs (
     run_id  INTEGER NOT NULL REFERENCES extraction_runs(run_id),
     post_id TEXT NOT NULL REFERENCES posts(post_id),
@@ -218,6 +218,11 @@ CREATE TABLE patient_claims (
 CREATE VIEW IF NOT EXISTS demographics_post_runs AS
     SELECT pr.run_id, pr.post_id FROM post_runs pr JOIN extraction_runs r ON r.run_id = pr.run_id
     WHERE r.extraction_type = 'demographics';
+
+-- The posts each patient_role run read (--patient-role), as demographics_post_runs is for demographics.
+CREATE VIEW IF NOT EXISTS patient_role_post_runs AS
+    SELECT pr.run_id, pr.post_id FROM post_runs pr JOIN extraction_runs r ON r.run_id = pr.run_id
+    WHERE r.extraction_type = 'patient_role';
 
 -- Each post's claims from its newest demographics run (post_runs); none when that run found nothing.
 CREATE VIEW IF NOT EXISTS demographic_claims_latest AS

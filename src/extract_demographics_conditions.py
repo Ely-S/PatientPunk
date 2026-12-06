@@ -26,6 +26,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent))
 
 from import_posts import DELETED_USER_ID
+from pipeline.effects import _NON_ALNUM
 from patientpunk._utils import LLMContentFilteredError, LLMResponseError, clean_text, wrap_untrusted_text
 from patientpunk.conditions import canonical_condition
 from patientpunk.db import apply_schema, register_run
@@ -239,20 +240,11 @@ def read_post(client, text: str) -> tuple[dict, list | None] | object:
 # ── Who the patient is (--patient-role) ─────────────────────────────────────
 
 def _quoted(item: object) -> tuple[str, str] | None:
-    """(value, evidence) from a {"value", "evidence"} item, or None when either is missing."""
+    """(value, evidence) from a {"value", "evidence"} item, or None when either is missing or unknown."""
     if not isinstance(item, dict) or not isinstance(item.get("evidence"), str) or not item["evidence"].strip():
         return None
-    value = str(item.get("value") or "").strip().lower()  # true -> "true"
-    return (value, item["evidence"].strip()) if value else None
-
-
-_STRAIGHT = str.maketrans("\u2018\u2019\u201c\u201d", "''" + '""')
-
-
-def _flat(words: str) -> str:
-    """Lower case with single spaces and straight quotes, so a quote matches its post across a line
-    break or a curly apostrophe the model wrote back straight."""
-    return " ".join(words.lower().translate(_STRAIGHT).split())
+    value = "true" if item.get("value") is True else _words(item.get("value"))
+    return (value.lower(), item["evidence"].strip()) if value else None
 
 
 def parse_patient_role(raw: str, text: str = "") -> list[tuple[str, str, str]]:
@@ -278,23 +270,24 @@ def parse_patient_role(raw: str, text: str = "") -> list[tuple[str, str, str]]:
         if isinstance(result.get("conditions"), list):  # parse_conditions logs a carry-forward this step doesn't do
             # parse_conditions keeps one entry per canonical name, so a claim never repeats within a run.
             claims += [("condition", name, evidence) for name, _, _, evidence in parse_conditions(result, text)]
-    if text and not all(_flat(quote) in _flat(text) for _, _, quote in claims):
+    # Compared as the effects step compares its quotes: lower-case letters and digits only.
+    if text and not all(_NON_ALNUM.sub("", quote.lower()) in _NON_ALNUM.sub("", text.lower()) for _, _, quote in claims):
         raise LLMParseError("A quote that isn't in the post")  # asked again: a reader checks it as the post's words
     return claims
 
 
-def read_patient_role(client, text: str) -> list[tuple[str, str, str]]:
+def read_patient_role(client, text: str) -> list[tuple[str, str, str]] | object:
     try:
         return _ask(client, PATIENT_ROLE_PROMPT + wrap_untrusted_text(text), lambda raw: parse_patient_role(raw, text))
     except LLMContentFilteredError:
         log.warning("Content filter blocked a post; recording it as read with no patient found")
-        return []  # the filter blocks the same post every time: recorded as read, with nothing found
+        return BLOCKED  # the filter blocks the same post every time: recorded as read, with nothing found
 
 
-# Posts no patient_role run has read.
+# Posts no patient_role run has read (the same shape as UNREAD_POSTS, so _plan can count them).
 UNREAD_FOR_ROLE = (
-    "FROM posts p WHERE p.user_id != ? AND NOT EXISTS (SELECT 1 FROM post_runs pr JOIN extraction_runs r "
-    "ON r.run_id = pr.run_id WHERE pr.post_id = p.post_id AND r.extraction_type = 'patient_role')")
+    "FROM posts p WHERE p.user_id != ? AND NOT EXISTS ("
+    "  SELECT 1 FROM patient_role_post_runs pr WHERE pr.post_id = p.post_id AND pr.run_id >= ?)")
 
 
 def run_patient_roles(db_path: Path, *, dry_run: bool = False) -> dict:
@@ -303,18 +296,17 @@ def run_patient_roles(db_path: Path, *, dry_run: bool = False) -> dict:
     leaves no post_runs row, so the next run reads it again."""
     with closing(open_db(db_path)) as conn:
         apply_schema(conn)  # patient_claims is missing from an older database
-        posts = conn.execute(f"SELECT p.post_id, p.title, p.body_text {UNREAD_FOR_ROLE}", (DELETED_USER_ID,)).fetchall()
         if dry_run:
-            chars = sum(len(_post_text(title, body)) for _, title, body in posts)
-            plan = {"posts": len(posts), "approx_input_tokens": (chars + len(posts) * len(PATIENT_ROLE_PROMPT)) // 4}
+            plan = _plan(conn, 0, 0, unread=UNREAD_FOR_ROLE, prompt=PATIENT_ROLE_PROMPT)
             log.info("Dry run, nothing sent: %s", plan)
             return plan
+        posts = conn.execute(f"SELECT p.post_id, p.title, p.body_text {UNREAD_FOR_ROLE}", (DELETED_USER_ID, 0)).fetchall()
         run_id = register_run(conn, "patient_role", {
             "provider": LLM_PROVIDER, "provider_order": LLM_PROVIDER_ORDER, "reasoning_mode": LLM_REASONING_MODE,
             "git_dirty": git_is_dirty(), "model": MODEL_FAST, "max_reply_tokens": MAX_REPLY_TOKENS,
             "temperatures": TEMPERATURES, "workers": MAX_IN_FLIGHT,
         }, commit_hash=get_git_commit())
-        counts = {"run_id": run_id, "posts_read": 0, "posts_failed": 0, "claims": 0}
+        counts = {"run_id": run_id, "posts_read": 0, "posts_failed": 0, "posts_blocked": 0, "claims": 0}
 
         def record(post_id: str, claims: list) -> None:
             conn.execute("INSERT INTO post_runs (run_id, post_id) VALUES (?, ?)", (run_id, post_id))
@@ -333,6 +325,9 @@ def run_patient_roles(db_path: Path, *, dry_run: bool = False) -> dict:
         for n, (post_id, claims) in enumerate(_in_parallel(get_client(), jobs(), read_patient_role), start=1):
             if claims is None:
                 counts["posts_failed"] += 1
+            elif claims is BLOCKED:
+                record(post_id, [])
+                counts["posts_blocked"] += 1
             else:
                 record(post_id, claims)
             if n % COMMIT_EVERY == 0:
@@ -362,7 +357,7 @@ def _in_parallel(client, jobs: Iterable[tuple], read: Callable) -> Iterator[tupl
                     result = future.result()
                 except Exception as exc:
                     if not isinstance(exc, LLMParseError) and not is_transient_or_truncated(exc):
-                        log.error("Stopping demographics run: %s failed (%s)", key, type(exc).__name__)
+                        log.error("Stopping run: %s failed (%s)", key, type(exc).__name__)
                         raise
                     log.warning("Skipping %s (%s)", key, type(exc).__name__)
                     result = None
@@ -384,16 +379,16 @@ def _reread_checkpoint(conn) -> tuple[int, int | None]:
     return 0, stopped
 
 
-def _plan(conn, since: int, limit: int) -> dict:
+def _plan(conn, since: int, limit: int, *, unread: str | None = None, prompt: str | None = None) -> dict:
     """What a run would send: unread posts and their users (the first ``limit`` users), and a rough
     input-token count (4 characters a token, prompts included). Posts with nothing to read are counted,
-    so it is an upper bound."""
+    so it is an upper bound. ``unread`` and ``prompt`` default to the demographics run's."""
     users = conn.execute(
         f"SELECT COUNT(*), SUM(LENGTH(COALESCE(p.title, '')) + LENGTH(COALESCE(p.body_text, ''))) "
-        f"{UNREAD_POSTS} GROUP BY p.user_id ORDER BY p.user_id", (DELETED_USER_ID, since)).fetchall()
+        f"{unread or UNREAD_POSTS} GROUP BY p.user_id ORDER BY p.user_id", (DELETED_USER_ID, since)).fetchall()
     users = users[:limit or None]
     posts, chars = sum(n for n, _ in users), sum(c or 0 for _, c in users)
-    tokens = (chars + posts * len(POST_DEMOGRAPHICS_PROMPT)) // 4
+    tokens = (chars + posts * len(prompt or POST_DEMOGRAPHICS_PROMPT)) // 4
     return {"posts": posts, "users": len(users), "approx_input_tokens": tokens}
 
 
