@@ -140,16 +140,16 @@ def test_a_rerun_of_canonicalization_replaces_a_posts_mentions(tmp_path):
     from patientpunk.db import init_db
     from utilities.db import replace_mentions, upsert_treatments
 
-    db = tmp_path / "posts.db"
-    with closing(init_db(db)) as conn, conn:
+    db_path = tmp_path / "posts.db"
+    with closing(init_db(db_path)) as conn, conn:
         conn.execute("INSERT INTO users VALUES ('u', 'cfs', 0)")
         conn.execute("INSERT INTO posts (post_id, user_id, body_text, scraped_at) VALUES ('p1', 'u', 'text', 0)")
-    upsert_treatments(db, {"ldn", "low dose naltrexone", "folfirinox"})
-    assert replace_mentions(db, [{"id": "p1", "drugs_direct": ["low dose naltrexone", "folfirinox"], "drugs_context": []}]) == 2
-    assert replace_mentions(db, [{"id": "p1", "drugs_direct": ["ldn"], "drugs_context": ["folfirinox"]}]) == 1
-    assert replace_mentions(db, [{"id": "p1", "drugs_direct": ["folfirinox", "ldn"]}], "folfirinox") == 1  # a --drug run
-    assert replace_mentions(db, [{"id": "p1", "drugs_direct": ["ldn"]}], "folfirinox") == 0  # no longer named: removed
-    assert replace_mentions(db, [{"id": "p1", "drugs_direct": ["folfirinox", "ldn"]}], "folfirinox") == 1
-    with sqlite3.connect(db) as conn:
+    upsert_treatments(db_path, {"ldn", "low dose naltrexone", "folfirinox"})
+    assert replace_mentions(db_path, [{"id": "p1", "drugs_direct": ["low dose naltrexone", "folfirinox"], "drugs_context": []}]) == 2
+    assert replace_mentions(db_path, [{"id": "p1", "drugs_direct": ["ldn"], "drugs_context": ["folfirinox"]}]) == 1
+    assert replace_mentions(db_path, [{"id": "p1", "drugs_direct": ["folfirinox", "ldn"]}], "folfirinox") == 1  # a --drug run
+    assert replace_mentions(db_path, [{"id": "p1", "drugs_direct": ["ldn"]}], "folfirinox") == 0  # no longer named: removed
+    assert replace_mentions(db_path, [{"id": "p1", "drugs_direct": ["folfirinox", "ldn"]}], "folfirinox") == 1
+    with sqlite3.connect(db_path) as conn:
         assert sorted(conn.execute("SELECT t.canonical_name FROM treatment_mentions m JOIN treatment t ON t.id = m.drug_id")) == [
             ("folfirinox",), ("ldn",)]

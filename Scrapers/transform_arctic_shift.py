@@ -76,31 +76,31 @@ def _author(raw: dict, keep_username: bool) -> dict:
     return {"author_hash": hashed, **({"author": raw["author"] if hashed else None} if keep_username else {})}
 
 
-def build_comment(c: dict, keep_username: bool = False) -> dict:
+def build_comment(comment: dict, keep_username: bool = False) -> dict:
     """Transform an Arctic Shift comment into our format."""
     return {
-        "comment_id": f"t1_{c.get('id', '')}",
-        "body": c.get("body", ""),
-        **_author(c, keep_username),
-        "created_utc": utc_iso(c.get("created_utc", "")),
-        "score": c.get("score", 0),
-        "parent_id": c.get("parent_id", ""),
+        "comment_id": f"t1_{comment.get('id', '')}",
+        "body": comment.get("body", ""),
+        **_author(comment, keep_username),
+        "created_utc": utc_iso(comment.get("created_utc", "")),
+        "score": comment.get("score", 0),
+        "parent_id": comment.get("parent_id", ""),
     }
 
 
-def build_post(p: dict, comments: list[dict], keep_username: bool = False) -> dict:
+def build_post(post: dict, comments: list[dict], keep_username: bool = False) -> dict:
     """Transform an Arctic Shift post into our format."""
     return {
-        "post_id": f"t3_{p.get('id', '')}",
-        "title": p.get("title", ""),
-        "body": p.get("selftext", ""),
-        **_author(p, keep_username),
-        "created_utc": utc_iso(p.get("created_utc", "")),
-        "score": p.get("score", 0),
-        "num_comments_api": p.get("num_comments", 0),
+        "post_id": f"t3_{post.get('id', '')}",
+        "title": post.get("title", ""),
+        "body": post.get("selftext", ""),
+        **_author(post, keep_username),
+        "created_utc": utc_iso(post.get("created_utc", "")),
+        "score": post.get("score", 0),
+        "num_comments_api": post.get("num_comments", 0),
         "comments_fetched": len(comments),
-        "url": f"https://reddit.com{p.get('permalink', '')}",
-        "flair": p.get("link_flair_text"),
+        "url": f"https://reddit.com{post.get('permalink', '')}",
+        "flair": post.get("link_flair_text"),
         "comments": comments,
     }
 
