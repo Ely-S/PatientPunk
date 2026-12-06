@@ -164,7 +164,7 @@ def people_table(people: list[Person], contacted: dict[str, tuple[str, int]]) ->
 
 def invitation_form() -> tuple[str, str]:
     """(subject, message) for the Message button, from invitation.txt, editable here for this session."""
-    subject, message = invitation.split(invitation.TEMPLATE)
+    subject, message = invitation.split(invitation.template())
     with st.sidebar.expander("Invitation message"):
         st.caption("Sent by you, one person at a time, from Reddit's own message page. {username} becomes the "
                    "person's username. Use the trial's approved wording, and never mention what they posted.")

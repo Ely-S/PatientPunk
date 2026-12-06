@@ -7,7 +7,12 @@ person's username. It must not say what we read about the person's health.
 from pathlib import Path
 from urllib.parse import urlencode
 
-TEMPLATE = Path(__file__).with_name("invitation.txt").read_text(encoding="utf-8")
+
+def template() -> str:
+    """invitation.txt as it is now: read on each use, so an edit reaches a running page."""
+    return Path(__file__).with_name("invitation.txt").read_text(encoding="utf-8")
+
+
 PLACEHOLDER = "PLACEHOLDER"  # in the text until the trial's approved wording replaces it
 
 

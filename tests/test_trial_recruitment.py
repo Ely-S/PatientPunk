@@ -183,7 +183,7 @@ def test_the_invitation_link_opens_a_filled_in_message():
     from urllib.parse import parse_qs, urlsplit
 
     import invitation
-    subject, message = invitation.split(invitation.TEMPLATE)
+    subject, message = invitation.split(invitation.template())
     assert subject and message  # whatever the wording, the file has a subject line and a message
     link = urlsplit(invitation.compose_link("ann_58", "For {username}: a trial & you", "Hi u/{username}, 50% off? No."))
     assert (link.netloc, link.path) == ("www.reddit.com", "/message/compose/")

@@ -30,7 +30,8 @@ def is_record(path: Path) -> bool:
         return True
     try:
         with closing(open_db(path)) as conn:
-            return {name for (name,) in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")} == {"contacts"}
+            tables = conn.execute("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite!_%' ESCAPE '!'")
+            return {name for (name,) in tables} == {"contacts"}  # SQLite's own tables (sqlite_stat1) aside
     except sqlite3.DatabaseError:  # not a database at all, such as a CSV file
         return False
 
