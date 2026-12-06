@@ -66,7 +66,7 @@ class Fact(BaseModel):
 
 class Person(BaseModel):
     person_id: str             # the author's hashed username
-    username: str | None       # the author's Reddit username, to contact them; None from a corpus fetched without it
+    username: str | None       # the author's Reddit username, to contact them; None unless the corpus kept it
     role: Role
     relation: str | None       # a carer's patient: father, wife, friend
     age: float | None
@@ -144,8 +144,8 @@ def load_people(conn: sqlite3.Connection) -> list[Person]:
         "SELECT user_id, age, sex, location, city, ever_minor FROM user_profiles_latest")}
     people = []
     for user, posts, last_post, url, username in conn.execute(
-            f"SELECT p.user_id, COUNT(*), MAX(p.post_date), {_URL}, json_extract(p.metadata, '$.author')"
-            " FROM posts p WHERE p.user_id != ? GROUP BY p.user_id",
+            f"SELECT p.user_id, COUNT(*), MAX(p.post_date), {_URL}, u.username"
+            " FROM posts p LEFT JOIN usernames u USING (user_id) WHERE p.user_id != ? GROUP BY p.user_id",
             (DELETED_USER_ID,)):
         role, about = _patient(patient_claims[user])
         age, sex, location, city, minor = profiles.get(user, (None,) * 5)

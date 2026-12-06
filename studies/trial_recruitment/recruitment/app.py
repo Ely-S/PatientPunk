@@ -146,7 +146,7 @@ def main() -> None:
     subreddit = sys.argv[1] if len(sys.argv) > 1 else "pancreaticcancer"
     db_path = study_dir(subreddit) / DATABASE
     if not db_path.exists():
-        st.error(f"No database for r/{subreddit} yet. Run: python run_recruitment.py build {subreddit}")
+        st.error(f"No database for r/{subreddit} at {db_path}. Build it with the main pipeline: see the study's README.md.")
         st.stop()
     people, summary = load_study(db_path, db_path.stat().st_mtime)
     with closing(sqlite3.connect(db_path)) as conn:

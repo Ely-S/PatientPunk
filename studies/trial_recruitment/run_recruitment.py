@@ -1,18 +1,14 @@
 #!/usr/bin/env python3
-"""Build and search a small trial-recruitment database for one patient community. Run from studies/trial_recruitment:
+"""Count and list the people in a community's recruitment database who match a trial's criteria.
 
-    python run_recruitment.py load pancreaticcancer --posts r_pancreaticcancer_posts.jsonl --comments r_pancreaticcancer_comments.jsonl
-    python run_recruitment.py fetch pancreaticcancer --months 12      (instead of load: ask the archive's API)
-    python run_recruitment.py build pancreaticcancer --dry-run
-    python run_recruitment.py build pancreaticcancer
-    python run_recruitment.py search pancreaticcancer --age-min 50 --condition "pancreatic cancer"
+Run from studies/trial_recruitment, once the main pipeline has built the database (README.md):
+
+    python run_recruitment.py pancreaticcancer --age-min 50 --condition "pancreatic cancer"
     streamlit run recruitment/app.py -- pancreaticcancer
 """
-import json
 import sqlite3
 import sys
 from contextlib import closing
-from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Annotated
 
@@ -29,51 +25,6 @@ from recruitment import DATABASE, study_dir
 app = typer.Typer(add_completion=False, no_args_is_help=True, help=__doc__.splitlines()[0])
 console = Console()
 Many = Annotated[list[str] | None, typer.Option()]
-
-
-def _existing(path: Path, hint: str) -> Path:
-    if not path.exists():
-        console.print(f"[red]{path} doesn't exist.[/red] {hint}")
-        raise typer.Exit(1)
-    return path
-
-
-def _write_corpus(subreddit: str, corpus: list[dict]) -> None:
-    folder = study_dir(subreddit)
-    folder.mkdir(parents=True, exist_ok=True)
-    (folder / "corpus.json").write_text(json.dumps(corpus, ensure_ascii=False), encoding="utf-8")
-    dates = f", {corpus[0]['created_utc'][:10]} to {corpus[-1]['created_utc'][:10]}," if corpus else ""
-    console.print(f"{len(corpus)} posts and {sum(len(post['comments']) for post in corpus)} comments{dates} "
-                  f"written to {folder / 'corpus.json'}")
-
-
-@app.command()
-def load(subreddit: str, posts: Annotated[Path, typer.Option(exists=True, dir_okay=False)],
-         comments: Annotated[Path, typer.Option(exists=True, dir_okay=False)]) -> None:
-    """Make the corpus from the two files the Arctic Shift download tool wrote for the subreddit."""
-    from recruitment.fetch import read_download
-
-    _existing(study_dir(subreddit).parent.parent, "Create it, or set PATIENTPUNK_DATA.")
-    _write_corpus(subreddit, read_download(posts, comments))
-
-
-@app.command()
-def fetch(subreddit: str, months: Annotated[int, typer.Option(min=1)] = 12) -> None:
-    """Instead of load: download the subreddit's last MONTHS months from the Arctic Shift API (slower)."""
-    from recruitment.fetch import fetch_corpus
-
-    _existing(study_dir(subreddit).parent.parent, "Create it, or set PATIENTPUNK_DATA.")
-    before = datetime.now(UTC).replace(microsecond=0)
-    _write_corpus(subreddit, fetch_corpus(subreddit, before - timedelta(days=30.44 * months), before))
-
-
-@app.command()
-def build(subreddit: str, dry_run: bool = False) -> None:
-    """Import the fetched corpus and run the pipeline on it. --dry-run only reports what would be sent."""
-    from recruitment import build as stages
-
-    _existing(study_dir(subreddit) / stages.CORPUS, f"Run: load {subreddit} (or fetch {subreddit})")
-    console.print(stages.build(subreddit, dry_run))
 
 
 @app.command()
@@ -103,7 +54,11 @@ def search(
         problem = error.errors()[0]
         console.print(f"[red]{escape(' '.join(map(str, problem['loc'])) or 'criteria')}: {escape(problem['msg'])}[/red]")
         raise typer.Exit(1) from None
-    with closing(sqlite3.connect(_existing(study_dir(subreddit) / DATABASE, f"Run: build {subreddit}"))) as conn:
+    db = study_dir(subreddit) / DATABASE
+    if not db.exists():
+        console.print(f"[red]{db} doesn't exist.[/red] Build it with the main pipeline first: see README.md.")
+        raise typer.Exit(1)
+    with closing(sqlite3.connect(db)) as conn:
         result = run_search(conn, load_people(conn), criteria)
     funnel = Table("Criterion", "People left", title=f"r/{subreddit}")
     for label, left in result.funnel:

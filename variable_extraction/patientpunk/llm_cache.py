@@ -25,7 +25,6 @@ import json
 import logging
 import os
 import threading
-import time
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Callable
@@ -221,25 +220,10 @@ def put(
         "created_at": datetime.now(timezone.utc).isoformat(),
         "response_text": response_text,
     }
-    # One temporary file per writer: two threads storing the same reply never share one, so no
-    # lock is held while a rename is retried.
-    tmp = path.with_suffix(f"{path.suffix}.{os.getpid()}-{threading.get_ident()}.tmp")
-    tmp.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
-    # On Windows a virus scanner or indexer can hold the new file open for a moment, and the
-    # rename then fails with "Access is denied". Try again briefly; a reply that still can't
-    # be cached is only paid for again on a rerun, which must not end this run.
-    for wait in (0, 0.1, 0.3, 1, 3):
-        time.sleep(wait)
-        try:
-            tmp.replace(path)
-            return
-        except PermissionError:
-            pass
-    _log.warning("Reply not cached: %s stayed locked", path.name)
-    try:
-        tmp.unlink()
-    except OSError:
-        pass  # still held: a stray temporary file does no harm
+    tmp = path.with_suffix(path.suffix + ".tmp")
+    with _lock:
+        tmp.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+        tmp.replace(path)
 
 
 def cached_completion(
