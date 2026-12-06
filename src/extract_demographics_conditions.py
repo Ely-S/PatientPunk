@@ -6,6 +6,10 @@ demographic claims in demographic_claims, and each condition the author states, 
 as an observation in conditions (#220). post_runs records every post a run read. resolve_profiles
 then turns each user's claims into one user_profiles row in code (#206); conditions_latest has one
 row per user and condition (see schema.sql).
+
+With --patient-role a second prompt reads who the patient in each post is, the author or someone
+they care for, into patient_claims, in runs of its own: a database already read for demographics
+gains it without reading those again.
 """
 
 import argparse
@@ -25,7 +29,7 @@ from import_posts import DELETED_USER_ID
 from patientpunk._utils import LLMContentFilteredError, LLMResponseError, clean_text, wrap_untrusted_text
 from patientpunk.conditions import canonical_condition
 from patientpunk.db import apply_schema, register_run
-from prompts.demographic_prompt import POST_DEMOGRAPHICS_PROMPT
+from prompts.demographic_prompt import PATIENT_ROLE_PROMPT, POST_DEMOGRAPHICS_PROMPT
 from resolve_demographics import resolve_profiles, stated_age
 from utilities import (
     LLM_PROVIDER,
@@ -232,6 +236,122 @@ def read_post(client, text: str) -> tuple[dict, list | None] | object:
         return BLOCKED
 
 
+# ── Who the patient is (--patient-role) ─────────────────────────────────────
+
+def _quoted(item: object) -> tuple[str, str] | None:
+    """(value, evidence) from a {"value", "evidence"} item, or None when either is missing."""
+    if not isinstance(item, dict) or not isinstance(item.get("evidence"), str) or not item["evidence"].strip():
+        return None
+    value = str(item.get("value") or "").strip().lower()  # true -> "true"
+    return (value, item["evidence"].strip()) if value else None
+
+
+def _anothers(quote: str) -> bool:
+    """Whether a quote names the patient of the person being replied to ("your mom"), not one of the
+    author's own ("my mom is your dad's age"). The model reads about one in 40 of these as the author's."""
+    return (re.search(r"\byours?\b", quote, re.IGNORECASE) is not None
+            and re.search(r"\b(i|my|our|we)\b", quote, re.IGNORECASE) is None)
+
+
+_STRAIGHT = str.maketrans("\u2018\u2019\u201c\u201d", "''" + '""')
+
+
+def _flat(words: str) -> str:
+    """Lower case with single spaces and straight quotes, so a quote matches its post across a line
+    break or a curly apostrophe the model wrote back straight."""
+    return " ".join(words.lower().translate(_STRAIGHT).split())
+
+
+def parse_patient_role(raw: str, text: str = "") -> list[tuple[str, str, str]]:
+    """(field, value, evidence) claims from a reply; none when the post states no role. Only a
+    carer's reply keeps the rest (a patient's own details are the demographics prompt's), with age,
+    sex and conditions checked as the author's are. Every quote must be in ``text``, the post."""
+    result = parse_json_object(raw)
+    if "role" not in result:
+        raise LLMParseError("Expected a patient-role JSON object")
+    if result["role"] in ("patient", "carer"):
+        raise LLMParseError("A role without its quote")  # asked again: dropping it would lose a known patient
+    role = _quoted(result["role"])
+    if role is None or role[0] not in ("patient", "carer") or _anothers(role[1]):
+        return []
+    claims = [("role", *role)]
+    if role[0] == "carer":
+        if relation := _quoted(result.get("relation")):
+            if _anothers(relation[1]):
+                return []
+            claims.append(("relation", *relation))
+        if (deceased := _quoted(result.get("deceased"))) and deceased[0] == "true" and not _anothers(deceased[1]):
+            claims.append(("deceased", *deceased))
+        stated = parse_claims({name: result.get(name) for name in ("age", "sex")}, text)
+        claims += [(name, value, evidence) for name, (value, evidence) in stated.items()]
+        # parse_conditions keeps one entry per canonical name, so (post_id, field, value) can't repeat.
+        claims += [("condition", name, evidence) for name, _, _, evidence in parse_conditions(result, text) or []]
+    if text and not all(_flat(quote) in _flat(text) for _, _, quote in claims):
+        raise LLMParseError("A quote that isn't in the post")  # asked again: a reader checks it as the post's words
+    return claims
+
+
+def read_patient_role(client, text: str) -> list[tuple[str, str, str]]:
+    try:
+        return _ask(client, PATIENT_ROLE_PROMPT + wrap_untrusted_text(text), lambda raw: parse_patient_role(raw, text))
+    except LLMContentFilteredError:
+        return []  # the filter blocks the same post every time: recorded as read, with nothing found
+
+
+# Posts no patient_role run has read.
+UNREAD_FOR_ROLE = (
+    "FROM posts p WHERE p.user_id != ? AND NOT EXISTS (SELECT 1 FROM post_runs pr JOIN extraction_runs r "
+    "ON r.run_id = pr.run_id WHERE pr.post_id = p.post_id AND r.extraction_type = 'patient_role')")
+
+
+def run_patient_roles(db_path: Path, *, dry_run: bool = False) -> dict:
+    """Read every post no patient_role run has read into patient_claims. Returns the run's counts, or
+    with ``dry_run`` only what it would send, with no model call and no run recorded. A failed read
+    leaves no post_runs row, so the next run reads it again."""
+    with closing(open_db(db_path)) as conn:
+        apply_schema(conn)  # patient_claims is missing from an older database
+        posts = conn.execute(f"SELECT p.post_id, p.title, p.body_text {UNREAD_FOR_ROLE}", (DELETED_USER_ID,)).fetchall()
+        if dry_run:
+            chars = sum(len(_post_text(title, body)) for _, title, body in posts)
+            plan = {"posts": len(posts), "approx_input_tokens": (chars + len(posts) * len(PATIENT_ROLE_PROMPT)) // 4}
+            log.info("Dry run, nothing sent: %s", plan)
+            return plan
+        run_id = register_run(conn, "patient_role", {
+            "provider": LLM_PROVIDER, "provider_order": LLM_PROVIDER_ORDER, "reasoning_mode": LLM_REASONING_MODE,
+            "git_dirty": git_is_dirty(), "model": MODEL_FAST, "max_reply_tokens": MAX_REPLY_TOKENS,
+            "temperatures": TEMPERATURES, "workers": MAX_IN_FLIGHT,
+        }, commit_hash=get_git_commit())
+        counts = {"run_id": run_id, "posts_read": 0, "posts_failed": 0, "claims": 0}
+
+        def record(post_id: str, claims: list) -> None:
+            conn.execute("INSERT INTO post_runs (run_id, post_id) VALUES (?, ?)", (run_id, post_id))
+            conn.executemany("INSERT INTO patient_claims (run_id, post_id, field, value, evidence) VALUES (?, ?, ?, ?, ?)",
+                             [(run_id, post_id, *claim) for claim in claims])
+            counts["posts_read"] += 1
+            counts["claims"] += len(claims)
+
+        def jobs():  # consumed on this thread by _in_parallel, so record() may write here
+            for post_id, title, body in posts:
+                if text := _post_text(title, body):
+                    yield post_id, text
+                else:
+                    record(post_id, [])  # nothing to read: recorded as read without a model call
+
+        for n, (post_id, claims) in enumerate(_in_parallel(get_client(), jobs(), read_patient_role), start=1):
+            if claims is None:
+                counts["posts_failed"] += 1
+            else:
+                record(post_id, claims)
+            if n % COMMIT_EVERY == 0:
+                conn.commit()
+                log.info("Patient roles: read %d of %d posts (%d failed)", counts["posts_read"], len(posts),
+                         counts["posts_failed"])
+        conn.execute("UPDATE extraction_runs SET finished_at = ? WHERE run_id = ?", (int(time.time()), run_id))
+        conn.commit()
+    log.info("Done: %s", counts)
+    return counts
+
+
 # ── Running ──────────────────────────────────────────────────────────────────
 
 def _in_parallel(client, jobs: Iterable[tuple], read: Callable) -> Iterator[tuple[tuple, object | None]]:
@@ -427,6 +547,9 @@ def main():
     parser.add_argument("--limit", type=int, default=0, help="Read the posts of at most N users (0 = all)")
     parser.add_argument("--reread", action="store_true",
                         help="Read every post again, for example after a prompt change")
+    parser.add_argument("--patient-role", action="store_true",
+                        help="Instead, read who the patient in each post is: the author, or someone they care for "
+                             "(a second prompt, one more model call per post). For a community written by carers")
     parser.add_argument("--dry-run", action="store_true",
                         help="Print how many posts (one model call each), users and approximate input tokens a run would "
                              "send, then exit without calling the model")
@@ -435,7 +558,12 @@ def main():
         parser.error("--limit must be nonnegative")
     if args.reread and args.limit:
         parser.error("--reread reads every post; it can't be combined with --limit")
-    plan = run_demographics(args.db, limit=args.limit, reread=args.reread, dry_run=args.dry_run)
+    if args.patient_role and (args.reread or args.limit):
+        parser.error("--patient-role reads every post it hasn't read; it takes no --reread or --limit")
+    if args.patient_role:
+        plan = run_patient_roles(args.db, dry_run=args.dry_run)
+    else:
+        plan = run_demographics(args.db, limit=args.limit, reread=args.reread, dry_run=args.dry_run)
     if args.dry_run:
         print(plan)
 
