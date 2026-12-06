@@ -5,6 +5,7 @@ counting who is left after each criterion. A person describes the patient: the a
 details for a patient, and what the author's posts say about the person they care for otherwise.
 Place is always the author's.
 """
+import re
 import sqlite3
 from collections import Counter, defaultdict
 from datetime import UTC, date, datetime
@@ -218,9 +219,10 @@ def search(conn: sqlite3.Connection, people: list[Person], criteria: Criteria) -
                 f"SELECT p.user_id, p.title, p.body_text, p.parent_id, {_URL} FROM posts p "
                 f"WHERE instr(casefold({_TEXT}), ?)", (keyword.casefold(),)):
             text = post_text(title, body, parent)
-            at = max(text.casefold().find(keyword.casefold()), 0)
+            hit = re.search(re.escape(keyword), text, re.IGNORECASE)  # none only where casefold matched (ß, ss)
+            at, end = (hit.start(), hit.end()) if hit else (0, 0)
             found[user].append(Fact(field="keyword", value=keyword, url=url,
-                                    quote=text[max(0, at - 80):at + len(keyword) + 80].strip()))
+                                    quote=text[max(0, at - 80):end + 80].strip()))
 
     steps = [
         (True, f"Role: {' or '.join(sorted(c.roles))}", lambda p: p.role in c.roles),
