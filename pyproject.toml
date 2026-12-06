@@ -42,9 +42,9 @@ openai = [
 dev = [
     "pytest>=8.0",
 ]
-ui = [
-    "streamlit>=1.30",
-    "plotly>=5.18",
+ui = [  # studies/trial_recruitment/app.py
+    "streamlit>=1.50",
+    "plotly>=5.19",  # rounded bar corners
 ]
 
 # The importable package (patientpunk) lives under variable_extraction/.
