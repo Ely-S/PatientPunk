@@ -186,6 +186,7 @@ class TestPopulateDbEndToEnd:
             "conditions",
             "demographic_claims",
             "extraction_runs",
+            "patient_claims",
             "post_runs",
             "posts",
             "report_doses",
@@ -193,8 +194,10 @@ class TestPopulateDbEndToEnd:
             "report_runs",
             "sqlite_sequence",  # SQLite's own table, created by the AUTOINCREMENT ids
             "treatment",
+            "treatment_mentions",
             "treatment_reports",
             "user_profiles",
+            "usernames",
             "users",
             "variables",
         }

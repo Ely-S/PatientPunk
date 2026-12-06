@@ -1,0 +1,8 @@
+Subject: An invitation to learn about a clinical trial
+Hi u/{username},
+
+PLACEHOLDER: replace this whole message with the trial's approved invitation before sending.
+
+I'm writing on behalf of [PLACEHOLDER: the trial team]. We're inviting people affected by [PLACEHOLDER: the illness] to learn about a clinical trial. You can read about it, and check whether you or someone you care for might take part, here: [PLACEHOLDER: sign-up link]
+
+If you'd rather not hear from us, reply "no thanks" and we won't contact you again.

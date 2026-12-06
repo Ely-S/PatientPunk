@@ -11,6 +11,15 @@ CREATE TABLE users (
     scraped_at       INTEGER NOT NULL
 );
 
+-- A user's Reddit username, kept only from a corpus made with --keep-usernames, for a study that
+-- has to contact people; posts.metadata then also holds each post's link, which names its author
+-- too. Apart from users, so a copy is made shareable with DROP TABLE usernames and
+-- UPDATE posts SET metadata = json_remove(metadata, '$.url').
+CREATE TABLE usernames (
+    user_id  TEXT PRIMARY KEY REFERENCES users(user_id),
+    username TEXT NOT NULL
+);
+
 CREATE TABLE posts (
     post_id    TEXT PRIMARY KEY,
     title      TEXT, 
@@ -20,7 +29,7 @@ CREATE TABLE posts (
     flair   TEXT,
     post_date  INTEGER,
     scraped_at INTEGER NOT NULL,
-    metadata   TEXT                 -- JSON: score, upvotes, flair, etc.
+    metadata   TEXT                 -- JSON: url (the post or comment on Reddit, only with usernames), score, etc.
 );
 
 CREATE INDEX idx_posts_user ON posts(user_id);
@@ -84,6 +93,16 @@ CREATE INDEX idx_cond_user ON conditions(user_id);
 CREATE INDEX idx_cond_name ON conditions(condition_name COLLATE NOCASE);
 CREATE INDEX idx_cond_run  ON conditions(run_id);
 CREATE INDEX idx_cond_post ON conditions(post_id);
+
+-- A treatment a post names itself (the treatment pipeline's drugs_direct), whether or not the author
+-- used it: a carer names the patient's treatment, and advice names someone else's. A post that only
+-- asks questions ("has anyone tried LDN?") names none, as extraction drops it. A
+-- treatment_reports row is the author's own use.
+CREATE TABLE treatment_mentions (
+    post_id TEXT NOT NULL REFERENCES posts(post_id),
+    drug_id INTEGER NOT NULL REFERENCES treatment(id),
+    PRIMARY KEY (post_id, drug_id)
+);
 
 CREATE TABLE treatment_reports (
     report_id       INTEGER PRIMARY KEY,
@@ -196,6 +215,21 @@ CREATE TABLE demographic_claims (
     value    TEXT NOT NULL,
     evidence TEXT NOT NULL,
     PRIMARY KEY (run_id, post_id, field)
+);
+
+-- One value a post states about the patient it is about, with the words it came from, read by
+-- extract_demographics_conditions.py --patient-role. role is 'patient' (the author has the illness)
+-- or 'carer' (someone the author knows has it). For a carer, relation, age and sex describe that
+-- person, deceased says they have died, and each condition is an illness they have; the author's
+-- own details stay in demographic_claims and conditions. post_runs records each post a
+-- patient_role run read.
+CREATE TABLE patient_claims (
+    run_id   INTEGER NOT NULL REFERENCES extraction_runs(run_id),
+    post_id  TEXT NOT NULL REFERENCES posts(post_id),
+    field    TEXT NOT NULL CHECK (field IN ('role', 'relation', 'deceased', 'age', 'sex', 'condition')),
+    value    TEXT NOT NULL,
+    evidence TEXT NOT NULL,
+    PRIMARY KEY (run_id, post_id, field, value)
 );
 
 -- The posts each demographics run read: the rule behind "a post's newest demographics read" below and

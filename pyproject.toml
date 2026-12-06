@@ -42,9 +42,10 @@ openai = [
 dev = [
     "pytest>=8.0",
 ]
-ui = [
-    "streamlit>=1.30",
-    "plotly>=5.18",
+ui = [  # studies/trial_recruitment: its command line and page
+    "streamlit>=1.50",
+    "plotly>=5.19",  # rounded bar corners
+    "typer>=0.29.3",
 ]
 
 # The importable package (patientpunk) lives under variable_extraction/.
@@ -56,5 +57,5 @@ where = ["variable_extraction"]
 include = ["patientpunk*"]
 
 [tool.pytest.ini_options]
-testpaths = ["variable_extraction/tests", "tests"]
-pythonpath = ["src"]
+testpaths = ["variable_extraction/tests", "tests", "studies/trial_recruitment/tests"]
+pythonpath = ["src", "studies/trial_recruitment"]
