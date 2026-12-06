@@ -64,7 +64,7 @@ def _git(*args: str) -> str:
         return ""
 
 
-_CODE = ("*.py", "*.sql", "*.toml", "*.lock", "*.json", "*.txt", "*.md")  # untracked files a run may have used
+_CODE = ("*.py", "*.sql", "*.toml", "*.lock")  # untracked code a run may have used; outputs are .json, .txt
 
 
 def _file(name: str) -> dict:
@@ -98,8 +98,9 @@ def _code(commit: str) -> dict:
 def _new_record(db: Path, code: dict) -> dict:
     changed = {entry["path"] for entry in code["code_outside_commit"]}
 
-    def linked(name: str) -> str:  # the commit's copy on GitHub, unless the file here differs from it
-        where = f"repo:{name}" if f"repo:{name}" in changed else f"{code['repository']}/blob/{code['commit_sha']}/{name}"
+    def linked(name: str) -> str:  # the commit's copy on GitHub, when it is there and the file here matches it
+        on_github = code["commit_on_github"] and f"repo:{name}" not in changed
+        where = f"{code['repository']}/blob/{code['commit_sha']}/{name}" if on_github else f"repo:{name}"
         return f"{where}, SHA-256 {_sha256(ROOT / name)}"
 
     return {
