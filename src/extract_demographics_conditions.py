@@ -287,6 +287,7 @@ def read_patient_role(client, text: str) -> list[tuple[str, str, str]]:
     try:
         return _ask(client, PATIENT_ROLE_PROMPT + wrap_untrusted_text(text), lambda raw: parse_patient_role(raw, text))
     except LLMContentFilteredError:
+        log.warning("Content filter blocked a post; recording it as read with no patient found")
         return []  # the filter blocks the same post every time: recorded as read, with nothing found
 
 
