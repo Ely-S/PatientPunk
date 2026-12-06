@@ -56,4 +56,4 @@ def condition_words(text: str) -> str:
 def condition_matches(name: str, term: str) -> bool:
     """Whether a condition name holds a search term, as typed or as its canonical name, as whole words:
     "LC" finds long covid (#239)."""
-    return any(condition_words(t) in condition_words(name) for t in (term, canonical_condition(term)))
+    return any(condition_words(written) in condition_words(name) for written in (term, canonical_condition(term)))

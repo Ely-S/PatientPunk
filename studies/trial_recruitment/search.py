@@ -9,7 +9,7 @@ import re
 import sqlite3
 from collections import Counter, defaultdict
 from datetime import UTC, date, datetime
-from typing import Literal
+from typing import Literal, NamedTuple
 
 from patientpunk.conditions import condition_matches
 from patientpunk.db import PROFILE_FIELDS
@@ -91,7 +91,7 @@ class Person(BaseModel):
 
     def named(self, kind: str) -> str:
         """The person's conditions or treatments, joined."""
-        return ", ".join(f.value for f in self.facts if f.field == kind)
+        return ", ".join(fact.value for fact in self.facts if fact.field == kind)
 
 
 class Result(BaseModel):
@@ -103,22 +103,35 @@ class Result(BaseModel):
 
 _URL = "json_extract(p.metadata, '$.url')"
 _TEXT = "COALESCE(p.title, '') || ' ' || p.body_text"
-# Each query gives (user_id, [post_id,] field, value, detail, quote, url), oldest post first.
+
+
+class Claim(NamedTuple):
+    """One thing a post states, as each query below gives it after the author's user_id, oldest post first."""
+
+    post_id: str
+    field: str             # age, sex, country, state, city, role, relation, deceased, condition or treatment
+    value: str
+    detail: str | None     # a condition's severity; a treatment's "reported: <sentiment>" or "mentioned"
+    quote: str | None
+    url: str | None
+    post_date: int | None
+
+
 _OWN = f"""
-    SELECT p.user_id, c.field, c.value, NULL, c.evidence, {_URL}, p.post_date
+    SELECT p.user_id, c.post_id, c.field, c.value, NULL, c.evidence, {_URL}, p.post_date
     FROM demographic_claims_latest c JOIN posts p ON p.post_id = c.post_id
     UNION ALL
-    SELECT o.user_id, 'condition', o.condition_name, l.severity, o.evidence, {_URL}, o.post_date
+    SELECT o.user_id, o.post_id, 'condition', o.condition_name, l.severity, o.evidence, {_URL}, o.post_date
     FROM condition_observations o JOIN conditions_latest l USING (user_id, condition_name)
     JOIN posts p ON p.post_id = o.post_id
     UNION ALL
-    SELECT p.user_id, 'treatment', t.canonical_name, 'reported: ' || r.sentiment, NULL, {_URL}, p.post_date
+    SELECT p.user_id, r.post_id, 'treatment', t.canonical_name, 'reported: ' || r.sentiment, NULL, {_URL}, p.post_date
     FROM treatment_reports r JOIN posts p ON p.post_id = r.post_id JOIN treatment t ON t.id = r.drug_id
     WHERE r.report_id = (  -- each post's latest report, as report_doses_latest reads it
         SELECT MAX(r2.report_id) FROM treatment_reports r2 WHERE r2.post_id = r.post_id AND r2.drug_id = r.drug_id)
-    ORDER BY 7"""
+    ORDER BY post_date"""
 _MENTIONS = f"""
-    SELECT p.user_id, m.post_id, 'treatment', t.canonical_name, 'mentioned', NULL, {_URL}
+    SELECT p.user_id, m.post_id, 'treatment', t.canonical_name, 'mentioned', NULL, {_URL}, p.post_date
     FROM treatment_mentions m JOIN posts p ON p.post_id = m.post_id JOIN treatment t ON t.id = m.drug_id
     ORDER BY p.post_date"""
 _PATIENT = f"""
@@ -126,33 +139,33 @@ _PATIENT = f"""
     FROM patient_claims c JOIN posts p ON p.post_id = c.post_id ORDER BY p.post_date"""
 
 
-def _patient(claims: list[tuple]) -> tuple[str, list[tuple]]:
-    """(role, the claims that describe the patient) from an author's patient_claims rows, oldest
-    first. The role is the one most of their posts state, the newest on a tie. A carer's patient is
-    the relation most of their posts name; posts that name another are left out, so a mother's age
-    is never paired with a father's illness. A post that names no relation ("he passed last week")
-    is taken to be about the same patient."""
-    def most(name: str, rows: list[tuple]) -> str | None:
-        values = [value for _, field, value, *_ in rows if field == name]
+def _patient(claims: list[Claim]) -> tuple[str, list[Claim]]:
+    """(role, the claims that describe the patient) from an author's patient_claims, oldest first. The
+    role is the one most of their posts state, the newest on a tie. A carer's patient is the relation
+    most of their posts name; posts that name another are left out, so a mother's age is never paired
+    with a father's illness. A post that names no relation ("he passed last week") is taken to be about
+    the same patient."""
+    def most(field: str, claims: list[Claim]) -> str | None:
+        values = [claim.value for claim in claims if claim.field == field]
         return max(reversed(values), key=Counter(values).get, default=None)
 
     role = most("role", claims) or "unclear"
     if role != "carer":
-        return role, [c for c in claims if c[1:3] == ("role", role)]
-    as_carer = {c[0] for c in claims if c[1:3] == ("role", "carer")}
-    claims = [c for c in claims if c[0] in as_carer]
+        return role, [claim for claim in claims if (claim.field, claim.value) == ("role", role)]
+    as_carer = {claim.post_id for claim in claims if (claim.field, claim.value) == ("role", "carer")}
+    claims = [claim for claim in claims if claim.post_id in as_carer]
     relation = most("relation", claims)
-    about_others = {c[0] for c in claims if c[1] == "relation" and c[2] != relation}
-    return role, [c for c in claims if c[0] not in about_others]
+    about_others = {claim.post_id for claim in claims if claim.field == "relation" and claim.value != relation}
+    return role, [claim for claim in claims if claim.post_id not in about_others]
 
 
 def load_people(conn: sqlite3.Connection) -> list[Person]:
     """One Person per author, with the newest fact for each field, condition and treatment."""
-    def by_user(sql: str) -> dict[str, list[tuple]]:
-        rows = defaultdict(list)
+    def by_user(sql: str) -> dict[str, list[Claim]]:
+        claims = defaultdict(list)
         for user, *row in conn.execute(sql):
-            rows[user].append(tuple(row))
-        return rows
+            claims[user].append(Claim(*row))
+        return claims
 
     own, mentions, patient_claims = by_user(_OWN), by_user(_MENTIONS), by_user(_PATIENT)
     profiles = {user: profile for user, *profile in conn.execute(
@@ -164,18 +177,19 @@ def load_people(conn: sqlite3.Connection) -> list[Person]:
             (DELETED_USER_ID,)):
         role, about = _patient(patient_claims[user])
         age, sex, location, city, minor = profiles.get(user, (None,) * 5)
-        rows = [row[1:] for row in mentions[user]] + own[user]
+        stated = mentions[user] + own[user]  # later claims win: the author's reported use over a mention
         if role == "carer":  # the author's own age, sex, conditions and use aren't the patient's
-            others = {c[0] for c in patient_claims[user]} - {c[0] for c in about}  # posts about someone else
-            rows = ([row[1:] for row in mentions[user] if row[0] not in others]
-                    + [row for row in own[user] if row[0] in ("country", "state", "city")])
+            posts_about_others = {claim.post_id for claim in patient_claims[user]} - {claim.post_id for claim in about}
+            stated = ([mention for mention in mentions[user] if mention.post_id not in posts_about_others]
+                      + [claim for claim in own[user] if claim.field in ("country", "state", "city")])
             # Resolved as an author's own are (resolve_demographics): the age advanced to their newest post.
-            profile, _ = _resolve([(c[6], c[0], c[1], c[2]) for c in about if c[1] in ("age", "sex")], last_post)
+            profile, _ = _resolve([(claim.post_date, claim.post_id, claim.field, claim.value)
+                                   for claim in about if claim.field in ("age", "sex")], last_post)
             resolved = dict(zip(PROFILE_FIELDS, profile))
             age, sex = resolved["age"], resolved["sex"]
-        facts = {(name, value if name in ("condition", "treatment") else ""):
-                 Fact(field=name, value=value, detail=detail, quote=quote, url=link)
-                 for name, value, detail, quote, link, *_ in rows + [claim[1:] for claim in about]}
+        facts = {(claim.field, claim.value if claim.field in ("condition", "treatment") else ""):
+                 Fact(field=claim.field, value=claim.value, detail=claim.detail, quote=claim.quote, url=claim.url)
+                 for claim in stated + about}
         people.append(Person(
             person_id=user, username=username, role=role,
             relation=facts[("relation", "")].value if ("relation", "") in facts else None,
@@ -186,73 +200,80 @@ def load_people(conn: sqlite3.Connection) -> list[Person]:
 
 
 def search(conn: sqlite3.Connection, people: list[Person], criteria: Criteria) -> Result:
-    c = criteria
-    country, state = canonical_place("country", c.country).casefold(), canonical_place("state", c.state).casefold()
-    newest = max((p.last_active for p in people if p.last_active), default=date.min)
-    low, high = c.age_min or 0, c.age_max if c.age_max is not None else 200
+    country = canonical_place("country", criteria.country).casefold()
+    state = canonical_place("state", criteria.state).casefold()
+    newest = max((person.last_active for person in people if person.last_active), default=date.min)
+    low = criteria.age_min or 0
+    high = criteria.age_max if criteria.age_max is not None else 200
 
-    def known(value, ok) -> bool:
-        return c.include_unknown if value in (None, "") else ok(value)
+    def known(value, matches) -> bool:
+        return criteria.include_unknown if value in (None, "") else matches(value)
 
-    def in_place(p: Person) -> bool:
-        own_country, _, own_state = (p.location or "").casefold().partition(" / ")
+    def in_place(person: Person) -> bool:
+        own_country, _, own_state = (person.location or "").casefold().partition(" / ")
+        city = criteria.city.casefold()
         return ((not country or known(own_country, lambda own: own == country))
                 and (not state or known(own_state, lambda own: own == state))
-                and (not c.city or known(p.city, lambda own: c.city.casefold() in own.casefold())))
+                and (not city or known(person.city, lambda own: city in own.casefold())))
 
-    def has_conditions(p: Person) -> bool:
-        names = [f.value for f in p.facts if f.field == "condition" and f.detail != "resolved"
-                 and (not c.severities or f.detail in c.severities or (f.detail is None and c.include_unknown))]
-        if not c.conditions:
+    def has_conditions(person: Person) -> bool:
+        names = [fact.value for fact in person.facts if fact.field == "condition" and fact.detail != "resolved"
+                 and (not criteria.severities or fact.detail in criteria.severities
+                      or (fact.detail is None and criteria.include_unknown))]
+        if not criteria.conditions:
             return bool(names)
-        need = any if c.any_condition else all
-        return need(any(condition_matches(name, term) for name in names) for term in c.conditions)
+        need = any if criteria.any_condition else all
+        return need(any(condition_matches(name, term) for name in names) for term in criteria.conditions)
 
-    def has_treatments(p: Person) -> bool:
-        names = {f.value.casefold() for f in p.facts if f.field == "treatment"
-                 and not (c.reported_use_only and f.detail == "mentioned")}
-        return (any if c.any_treatment else all)(term.casefold() in names for term in c.treatments)
+    def has_treatments(person: Person) -> bool:
+        names = {fact.value.casefold() for fact in person.facts if fact.field == "treatment"
+                 and not (criteria.reported_use_only and fact.detail == "mentioned")}
+        need = any if criteria.any_treatment else all
+        return need(term.casefold() in names for term in criteria.treatments)
 
     from utilities.db import post_text  # here, not at the top: utilities reads the LLM settings on import
 
     conn.create_function("casefold", 1, str.casefold, deterministic=True)  # SQLite's lower() folds ASCII only
     found = defaultdict(list)  # each person's posts holding a keyword, with the words around it
-    for keyword in c.keywords:
+    for keyword in criteria.keywords:
         for user, title, body, parent, url in conn.execute(
                 f"SELECT p.user_id, p.title, p.body_text, p.parent_id, {_URL} FROM posts p "
                 f"WHERE instr(casefold({_TEXT}), ?)", (keyword.casefold(),)):
             text = post_text(title, body, parent)
-            hit = re.search(re.escape(keyword), text, re.IGNORECASE)  # none only where casefold matched (ß, ss)
-            at, end = (hit.start(), hit.end()) if hit else (0, 0)
+            match = re.search(re.escape(keyword), text, re.IGNORECASE)  # none only where casefold matched (ß, ss)
+            start, end = (match.start(), match.end()) if match else (0, 0)
             found[user].append(Fact(field="keyword", value=keyword, url=url,
-                                    quote=text[max(0, at - 80):end + 80].strip()))
+                                    quote=text[max(0, start - 80):end + 80].strip()))
 
-    steps = [
-        (True, f"Role: {' or '.join(sorted(c.roles))}", lambda p: p.role in c.roles),
-        (not c.include_deceased, "Patient not reported to have died", lambda p: not p.deceased),
-        (not c.include_minor_authors, "Author not under 18", lambda p: not p.minor_author),
-        (c.active_within_days is not None, f"Posted in the last {c.active_within_days} days of the data",
-         lambda p: p.last_active and (newest - p.last_active).days <= c.active_within_days),
-        (c.age_min is not None or c.age_max is not None, f"Age {low:g} to {high:g}",
-         lambda p: known(p.age, lambda age: low <= age <= high)),
-        (c.sexes, f"Sex: {' or '.join(sorted(c.sexes))}", lambda p: known(p.sex, lambda sex: sex in c.sexes)),
-        (country or state or c.city, f"Lives in {', '.join(filter(None, (c.city, c.state, c.country)))}", in_place),
-        (c.conditions or c.severities, f"Condition: {', '.join([*c.conditions, *sorted(c.severities)])}", has_conditions),
-        (c.treatments, f"Treatment tried: {', '.join(c.treatments)}", has_treatments),
-        (c.keywords, f"Posts say: {', '.join(c.keywords)}", lambda p: p.person_id in found),
+    places = ", ".join(filter(None, (criteria.city, criteria.state, criteria.country)))
+    steps = [  # (whether the criterion is in use, its funnel label, the test a person must pass)
+        (True, f"Role: {' or '.join(sorted(criteria.roles))}", lambda person: person.role in criteria.roles),
+        (not criteria.include_deceased, "Patient not reported to have died", lambda person: not person.deceased),
+        (not criteria.include_minor_authors, "Author not under 18", lambda person: not person.minor_author),
+        (criteria.active_within_days is not None, f"Posted in the last {criteria.active_within_days} days of the data",
+         lambda person: person.last_active and (newest - person.last_active).days <= criteria.active_within_days),
+        (criteria.age_min is not None or criteria.age_max is not None, f"Age {low:g} to {high:g}",
+         lambda person: known(person.age, lambda age: low <= age <= high)),
+        (criteria.sexes, f"Sex: {' or '.join(sorted(criteria.sexes))}",
+         lambda person: known(person.sex, lambda sex: sex in criteria.sexes)),
+        (country or state or criteria.city, f"Lives in {places}", in_place),
+        (criteria.conditions or criteria.severities,
+         f"Condition: {', '.join([*criteria.conditions, *sorted(criteria.severities)])}", has_conditions),
+        (criteria.treatments, f"Treatment tried: {', '.join(criteria.treatments)}", has_treatments),
+        (criteria.keywords, f"Posts say: {', '.join(criteria.keywords)}", lambda person: person.person_id in found),
     ]
     funnel = [("All authors", len(people))]
-    for active, label, keep in steps:
-        if active:
-            people = [p for p in people if keep(p)]
+    for in_use, label, passes in steps:
+        if in_use:
+            people = [person for person in people if passes(person)]
             funnel.append((label, len(people)))
-    people = sorted(people, key=lambda p: p.last_active or date.min, reverse=True)
+    people = sorted(people, key=lambda person: person.last_active or date.min, reverse=True)
     return Result(
         matched=len(people), funnel=funnel,
         breakdowns={
-            "Role": Counter(p.role for p in people),
-            "Sex": Counter(p.sex or "unknown" for p in people),
-            "Age": Counter("unknown" if p.age is None else f"{int(p.age // 10 * 10)}s" for p in people),
-            "Country": Counter((p.location or "unknown").partition(" / ")[0] for p in people),
+            "Role": Counter(person.role for person in people),
+            "Sex": Counter(person.sex or "unknown" for person in people),
+            "Age": Counter("unknown" if person.age is None else f"{int(person.age // 10 * 10)}s" for person in people),
+            "Country": Counter((person.location or "unknown").partition(" / ")[0] for person in people),
         },
-        people=[p.model_copy(update={"facts": p.facts + found[p.person_id]}) for p in people])
+        people=[person.model_copy(update={"facts": person.facts + found[person.person_id]}) for person in people])

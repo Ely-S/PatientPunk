@@ -13,8 +13,8 @@ from patientpunk.db import init_db, register_run  # noqa: E402
 from search import Criteria, load_people, search  # noqa: E402
 
 
-def day(n: int) -> int:
-    return int(datetime(2026, 1, n, tzinfo=UTC).timestamp())
+def day(day_of_month: int) -> int:
+    return int(datetime(2026, 1, day_of_month, tzinfo=UTC).timestamp())
 
 
 POSTS = [  # (post_id, user_id, day, body)
@@ -69,15 +69,15 @@ def conn(tmp_path):
 
 
 def found(conn, **criteria) -> list[str]:
-    return sorted(p.person_id for p in search(conn, load_people(conn), Criteria(**criteria)).people)
+    return sorted(person.person_id for person in search(conn, load_people(conn), Criteria(**criteria)).people)
 
 
 # ── Who each person is ───────────────────────────────────────────────────────
 
 def test_a_patient_is_described_by_their_own_profile(conn):
-    patient = {p.person_id: p for p in load_people(conn)}["patient"]
+    patient = {person.person_id: person for person in load_people(conn)}["patient"]
     assert (patient.role, patient.age, patient.sex, patient.location) == ("patient", 58, "female", "United States / Texas")
-    facts = {(f.field, f.value): f for f in patient.facts}
+    facts = {(fact.field, fact.value): fact for fact in patient.facts}
     assert facts[("condition", "pancreatic cancer")].detail == "severe"
     assert facts[("treatment", "gemcitabine")].detail == "reported: positive"  # their own use outranks the mention
     assert facts[("age", "58")].quote == "I'm 58F"
@@ -85,10 +85,10 @@ def test_a_patient_is_described_by_their_own_profile(conn):
 
 
 def test_a_carer_is_described_by_their_patient_not_themselves(conn):
-    carer = {p.person_id: p for p in load_people(conn)}["carer"]
+    carer = {person.person_id: person for person in load_people(conn)}["carer"]
     # Most of their posts are about their father, so the post about their mother is left out.
     assert (carer.role, carer.relation, carer.age, carer.sex, carer.deceased) == ("carer", "father", 67, "male", False)
-    assert {(f.field, f.value, f.detail) for f in carer.facts if f.field in ("condition", "treatment")} == {
+    assert {(fact.field, fact.value, fact.detail) for fact in carer.facts if fact.field in ("condition", "treatment")} == {
         ("condition", "pancreatic cancer", None), ("treatment", "folfirinox", "mentioned")}
 
 
@@ -143,7 +143,7 @@ def test_an_activity_window_counts_back_from_the_newest_post(conn):
 def test_a_keyword_finds_posts_and_shows_the_words_around_it(conn):
     result = search(conn, load_people(conn), Criteria(keywords=["stage iv ", " "]))  # a blank term would match everyone
     [person] = result.people
-    [hit] = [f for f in person.facts if f.field == "keyword"]
+    [hit] = [fact for fact in person.facts if fact.field == "keyword"]
     assert person.person_id == "patient" and "Stage IV" in hit.quote
 
 
@@ -151,10 +151,10 @@ def test_the_command_line_takes_every_criterion(conn, tmp_path, monkeypatch, cap
     import run_recruitment
 
     conn.commit()  # the command line reads the database through its own connection
-    db, out = tmp_path / "recruitment.db", tmp_path / "result.json"
+    db_path, out = tmp_path / "recruitment.db", tmp_path / "result.json"
 
     def run(*args: str) -> None:
-        monkeypatch.setattr(sys, "argv", ["run_recruitment.py", "--db", str(db), *args])
+        monkeypatch.setattr(sys, "argv", ["run_recruitment.py", "--db", str(db_path), *args])
         run_recruitment.main()
 
     run("--role", "carer", "--condition", "pancreatic cancer", "--severity", "severe", "--include-unknown",

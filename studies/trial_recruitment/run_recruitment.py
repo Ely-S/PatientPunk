@@ -24,9 +24,10 @@ def report(result: Result, shown: int = 20) -> str:
     out = ["| Criterion | People left |", "|---|---:|", *(f"| {label} | {n} |" for label, n in result.funnel), ""]
     out += ["| Username | Patient | Age | Sex | Lives in | Conditions | Treatments tried | Newest post |",
             "|---|---|---:|---|---|---|---|---|"]
-    for p in result.people[:shown]:
-        cells = (p.label, p.relation or p.role, "" if p.age is None else f"{p.age:g}", p.sex or "", p.location or "",
-                 p.named("condition"), p.named("treatment"), p.url or "")
+    for person in result.people[:shown]:
+        cells = (person.label, person.relation or person.role, "" if person.age is None else f"{person.age:g}",
+                 person.sex or "", person.location or "", person.named("condition"), person.named("treatment"),
+                 person.url or "")
         out.append("| " + " | ".join(cell.replace("|", "/") for cell in cells) + " |")  # post text can hold a |
     if result.matched > shown:
         out.append(f"\n{result.matched - shown} more; --json writes them all.")
@@ -34,30 +35,30 @@ def report(result: Result, shown: int = 20) -> str:
 
 
 def main() -> None:
-    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("--db", type=Path, required=True, help="a recruitment database the main pipeline built")
-    ap.add_argument("--role", action="append", choices=ROLES,
+    parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    parser.add_argument("--db", type=Path, required=True, help="a recruitment database the main pipeline built")
+    parser.add_argument("--role", action="append", choices=ROLES,
                     help="who the author is; repeat for several (default: patient and carer)")
-    ap.add_argument("--age-min", type=float)
-    ap.add_argument("--age-max", type=float)
-    ap.add_argument("--sex", action="append", choices=SEXES)
-    ap.add_argument("--country", default="")
-    ap.add_argument("--state", default="")
-    ap.add_argument("--city", default="")
-    ap.add_argument("--condition", action="append", default=[], help="whole words of a condition's name; repeat for several")
-    ap.add_argument("--any-condition", action="store_true", help="one of the conditions is enough, instead of all")
-    ap.add_argument("--severity", action="append", choices=SEVERITIES, help="when stated")
-    ap.add_argument("--treatment", action="append", default=[], help="a canonical treatment name; repeat for several")
-    ap.add_argument("--all-treatments", action="store_true", help="need every treatment, instead of any")
-    ap.add_argument("--reported-only", action="store_true", help="count only the author's own reported use")
-    ap.add_argument("--keyword", action="append", default=[], help="a phrase in any of the person's posts; repeat for several")
-    ap.add_argument("--active-within-days", type=int, help="counted back from the newest post in the database")
-    ap.add_argument("--include-unknown", action="store_true", help="keep people whose filtered age, sex or place is unknown")
-    ap.add_argument("--include-deceased", action="store_true", help="keep patients reported to have died")
-    ap.add_argument("--include-minor-authors", action="store_true", help="keep authors who may be under 18")
-    ap.add_argument("--out", type=Path, help="write the markdown here instead of stdout")
-    ap.add_argument("--json", type=Path, help="write the full result, with quotes and links, here")
-    args = ap.parse_args()
+    parser.add_argument("--age-min", type=float)
+    parser.add_argument("--age-max", type=float)
+    parser.add_argument("--sex", action="append", choices=SEXES)
+    parser.add_argument("--country", default="")
+    parser.add_argument("--state", default="")
+    parser.add_argument("--city", default="")
+    parser.add_argument("--condition", action="append", default=[], help="whole words of a condition's name; repeat for several")
+    parser.add_argument("--any-condition", action="store_true", help="one of the conditions is enough, instead of all")
+    parser.add_argument("--severity", action="append", choices=SEVERITIES, help="when stated")
+    parser.add_argument("--treatment", action="append", default=[], help="a canonical treatment name; repeat for several")
+    parser.add_argument("--all-treatments", action="store_true", help="need every treatment, instead of any")
+    parser.add_argument("--reported-only", action="store_true", help="count only the author's own reported use")
+    parser.add_argument("--keyword", action="append", default=[], help="a phrase in any of the person's posts; repeat for several")
+    parser.add_argument("--active-within-days", type=int, help="counted back from the newest post in the database")
+    parser.add_argument("--include-unknown", action="store_true", help="keep people whose filtered age, sex or place is unknown")
+    parser.add_argument("--include-deceased", action="store_true", help="keep patients reported to have died")
+    parser.add_argument("--include-minor-authors", action="store_true", help="keep authors who may be under 18")
+    parser.add_argument("--out", type=Path, help="write the markdown here instead of stdout")
+    parser.add_argument("--json", type=Path, help="write the full result, with quotes and links, here")
+    args = parser.parse_args()
     try:
         criteria = Criteria(
             **({"roles": args.role} if args.role else {}), age_min=args.age_min, age_max=args.age_max,
@@ -68,7 +69,7 @@ def main() -> None:
             include_deceased=args.include_deceased, include_minor_authors=args.include_minor_authors)
     except ValidationError as error:
         problem = error.errors()[0]
-        ap.error(f"{' '.join(map(str, problem['loc'])) or 'criteria'}: {problem['msg']}")
+        parser.error(f"{' '.join(map(str, problem['loc'])) or 'criteria'}: {problem['msg']}")
     if not args.db.exists():
         sys.exit(f"{args.db} doesn't exist. Build it with the main pipeline first: see README.md.")
 
