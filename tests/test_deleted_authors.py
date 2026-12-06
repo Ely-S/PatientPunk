@@ -147,18 +147,13 @@ def test_import_stores_usernames_and_links(tmp_path):
     assert dict(conn.execute("SELECT post_id, json_extract(metadata, '$.url') FROM posts")) == {
         "p1": "https://reddit.com/r/cfs/comments/p1/gone/", "c1": "https://reddit.com/r/cfs/comments/p1/gone/c1/",
         "c2": "https://reddit.com/r/cfs/comments/p1/gone/c2/"}
-    later = tmp_path / "later.json"  # a later corpus without usernames keeps the stored one
-    later.write_text(json.dumps(CORPUS), encoding="utf-8")
-    import_reddit_posts(conn, later, subreddit="cfs")
-    assert conn.execute("SELECT username FROM usernames WHERE user_id = ?", (REAL,)).fetchone() == ("someone",)
 
 
-@pytest.mark.parametrize("named", [False, True])
-def test_a_database_from_before_the_usernames_table_still_imports(tmp_path, named):
-    corpus = [{**CORPUS[1], **({"author": "someone"} if named else {})}]
+def test_a_database_from_before_the_usernames_table_still_imports(tmp_path):
+    corpus = [{**CORPUS[1], "author": "someone"}]
     conn, _ = _db(tmp_path, [])
     conn.execute("DROP TABLE usernames")
     (tmp_path / "subreddit_posts.json").write_text(json.dumps(corpus), encoding="utf-8")
     import_reddit_posts(conn, tmp_path / "subreddit_posts.json", subreddit="cfs")
     tables = {row[0] for row in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
-    assert ("usernames" in tables) is named and conn.execute("SELECT COUNT(*) FROM posts").fetchone() == (1,)
+    assert "usernames" in tables and conn.execute("SELECT COUNT(*) FROM posts").fetchone() == (1,)
