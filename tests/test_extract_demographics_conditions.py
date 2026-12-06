@@ -739,3 +739,88 @@ def test_a_past_age_is_not_kept_as_the_current_age(evidence, kept):
     value = re.findall(r"\d+", evidence)[-1]
     reply = {"age": {"value": value, "evidence": evidence}}
     assert ("age" in demographics.parse_claims(reply, evidence)) is kept
+
+
+# ── Who the patient is (--patient-role) ─────────────────────────────────────────
+
+CARER_REPLY = {
+    "role": claim("carer", "my dad"), "relation": claim("Father", "my dad"), "deceased": claim(True, "we lost him"),
+    "age": claim(67, "my dad (67)"), "sex": claim("male", "my dad"),
+    "conditions": [{"name": "Pancreatic Cancer", "evidence": "stage 4 pancreatic cancer"}],
+}
+
+
+def test_a_carers_reply_keeps_what_it_says_about_the_patient():
+    assert demographics.parse_patient_role(json.dumps(CARER_REPLY)) == [
+        ("role", "carer", "my dad"), ("relation", "father", "my dad"), ("deceased", "true", "we lost him"),
+        ("age", "67", "my dad (67)"), ("sex", "male", "my dad"), ("condition", "pancreatic cancer", "stage 4 pancreatic cancer")]
+
+
+def test_a_patients_reply_keeps_only_the_role():
+    reply = CARER_REPLY | {"role": claim("patient", "my Whipple")}
+    assert demographics.parse_patient_role(json.dumps(reply)) == [("role", "patient", "my Whipple")]
+
+
+@pytest.mark.parametrize("reply", [
+    {"role": {"value": "carer"}},                                        # no quote
+    {"role": claim("bystander")},
+    {"role": claim("carer", "your mom"), "relation": claim("mother", "your mom")},           # the reader's patient
+    {"role": claim("carer", "as a caregiver"), "relation": claim("grandfather", "your Grandfather")},
+])
+def test_a_reply_without_a_quoted_role_of_the_authors_own_states_nothing(reply):
+    assert demographics.parse_patient_role(json.dumps(reply)) == []
+
+
+def test_a_quote_that_names_the_readers_relative_beside_the_authors_own_is_kept():
+    reply = {"role": claim("carer", "My mom is close to your dad's age"), "relation": claim("mother", "My mom")}
+    assert [name for name, *_ in demographics.parse_patient_role(json.dumps(reply))] == ["role", "relation"]
+
+
+@pytest.mark.parametrize("deceased", [claim("false", "we might lose him"), claim(True, "So sorry your husband passed")])
+def test_a_death_only_feared_or_in_the_readers_family_is_left_out(deceased):
+    claims = demographics.parse_patient_role(json.dumps(CARER_REPLY | {"deceased": deceased}))
+    assert "deceased" not in [name for name, *_ in claims]
+
+
+@pytest.mark.parametrize("reply", ['{"answer": 1}', '{"role": "carer", "relation": "father"}'])
+def test_a_role_reply_without_its_fields_or_with_an_unquoted_role_is_asked_again(reply):
+    with pytest.raises(demographics.LLMParseError):
+        demographics.parse_patient_role(reply)
+
+
+def test_a_role_quote_the_post_does_not_contain_is_asked_again():
+    reply = json.dumps({"role": claim("carer", "My dad\nwas diagnosed"), "relation": claim("father", "my dad")})
+    assert len(demographics.parse_patient_role(reply, "my dad was diagnosed in May")) == 2  # case and line breaks aside
+    assert len(demographics.parse_patient_role(reply.replace("dad", "dad’s"), "my dad's\nwas diagnosed")) == 2  # a straightened apostrophe
+    with pytest.raises(demographics.LLMParseError):
+        demographics.parse_patient_role(reply, "My father was diagnosed in May")
+
+
+def test_the_role_prompt_asks_for_every_field_the_parser_reads():
+    from prompts.demographic_prompt import PATIENT_ROLE_PROMPT
+    assert all(f"- {name}:" in PATIENT_ROLE_PROMPT for name in ("role", "relation", "deceased", "age", "sex", "conditions"))
+    assert PATIENT_ROLE_PROMPT.endswith("Post:\n")
+
+
+def test_each_post_is_read_for_its_role_once_and_a_failed_read_is_retried(db, monkeypatch):
+    from prompts.demographic_prompt import PATIENT_ROLE_PROMPT
+    conn, path = db
+    add_posts(conn, [("p1", "carer", ts(2026), None, "My dad (67) has stage 4 pancreatic cancer"), ("p2", "carer", ts(2026), None, "Dad is ok."),
+                     ("p3", "carer", ts(2026), None, ""), ("p4", DELETED_USER_ID, ts(2026), None, "My dad (67)")])
+    fail = {"Dad is ok."}
+
+    def llm_call(client, prompt, **kwargs):
+        assert prompt.startswith(PATIENT_ROLE_PROMPT)
+        text = patient_text(prompt)
+        return "not json" if text in fail else json.dumps(CARER_REPLY | {"deceased": None} if "My dad" in text else {"role": None})
+
+    monkeypatch.setattr(demographics, "llm_call", llm_call)
+    assert demographics.run_patient_roles(path, dry_run=True)["posts"] == 3  # the deleted author's post is never read
+    first = demographics.run_patient_roles(path)
+    assert (first["posts_read"], first["posts_failed"]) == (2, 1)  # the empty post is recorded without a call
+    assert {f for (f,) in conn.execute("SELECT field FROM patient_claims WHERE post_id = 'p1'")} == {
+        "role", "relation", "age", "sex", "condition"}
+    fail.clear()
+    second = demographics.run_patient_roles(path)
+    assert (second["posts_read"], second["posts_failed"]) == (1, 0)
+    assert conn.execute("SELECT COUNT(*) FROM demographic_claims").fetchone() == (0,)  # demographics untouched
