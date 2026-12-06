@@ -86,6 +86,8 @@ def test_a_finalized_database_takes_no_more_runs_and_isnt_finalized_again(db, mo
     provenance.finalize(db)
     with pytest.raises(SystemExit, match="finalized snapshot"):
         run(monkeypatch, db)
+    with pytest.raises(SystemExit, match="finalized snapshot"):
+        run(monkeypatch, db, "--dry-run")  # a step may add missing tables before it plans
     with pytest.raises(RuntimeError, match="completed"):
         provenance.finalize(db)
 

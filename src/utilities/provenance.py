@@ -75,12 +75,12 @@ def _new_record(db: Path, commit: str) -> dict:
                  "commit_url": f"{repository}/commit/{commit}",
                  "commit_on_github": bool(_git("branch", "--remotes", "--contains", commit)),  # as this clone last fetched
                  "working_tree": {True: "dirty", False: "clean"}.get(git_is_dirty(), "unknown"),
-                 "code_outside_commit": []},
+                 "code_outside_commit": TODO},  # each command lists its changed_files; add files outside Git
         "environment": {"os": platform.platform(), "runtime": f"Python {platform.python_version()}",
                         "dependency_lockfile": f"repo:uv.lock, SHA-256 {_sha256(ROOT / 'uv.lock')}",
                         "schema": f"repo:schema.sql, SHA-256 {_sha256(ROOT / 'schema.sql')}",
                         "model": {"provider": LLM_PROVIDER, "fast": MODEL_FAST, "strong": MODEL_STRONG},
-                        "nonsecret_overrides": []},
+                        "nonsecret_overrides": TODO},
         "inputs": TODO, "processing": TODO, "commands": [], "output": None, "validation": {"checks": TODO},
         "publication": {"status": "local", "s3_uri": None, "s3_version_id": None, "uploaded_utc": None,
                         "downloaded_sha256_matches": None, "catalog_copy_uri": None, "catalog_verified_utc": None},
@@ -132,20 +132,28 @@ def _database_arg() -> tuple[Path | None, bool]:
 def recorded(stage: str) -> Iterator[None]:
     """Record this process's command in the YAML of the database it writes (--db or --output-db):
     before it runs, then with its outcome. A --dry-run, or a run with no database (--help), isn't
-    recorded. A completed record is a frozen snapshot, so a run on its database is refused."""
+    recorded. A completed record is a frozen snapshot, so any run on its database is refused, a dry
+    run included: a step may add missing tables before it plans."""
     db, dry_run = _database_arg()
+    if db is not None and _yaml_path(db).exists() and _load(db)["database"]["status"] == "completed":
+        raise SystemExit(f"{db.name} is a finalized snapshot: write to a copy under a new name, whose YAML supersedes it")
     if db is None or dry_run:
         yield
         return
-    from utilities import get_git_commit, git_is_dirty
+    from utilities import (
+        LLM_PROVIDER,
+        MODEL_FAST,
+        MODEL_STRONG,
+        get_git_commit,
+        git_is_dirty,
+    )
 
     commit = get_git_commit()
     record = _load(db, commit)
-    if record["database"]["status"] == "completed":
-        raise SystemExit(f"{db.name} is a finalized snapshot: write to a copy under a new name, whose YAML supersedes it")
     command = {"stage": stage, "cwd": named(Path.cwd()), "command": shlex.join(["python", *map(_arg, sys.argv)]),
-               "shell": Path(os.environ.get("SHELL") or os.environ.get("COMSPEC") or "unknown").name,
+               "shell": Path(os.environ.get("SHELL") or "unknown").name,  # COMSPEC names cmd.exe even under PowerShell
                "started_utc": _now(), "ended_utc": None, "exit_code": None, "commit": commit,
+               "model": {"provider": LLM_PROVIDER, "fast": MODEL_FAST, "strong": MODEL_STRONG},
                "working_tree": {True: "dirty", False: "clean"}.get(git_is_dirty(), "unknown"),
                "changed_files": _changed_files(), "log": None}
     for dead in (c for c in record["commands"] if c["exit_code"] is None):  # killed before its outcome was written
