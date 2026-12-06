@@ -156,7 +156,7 @@ Supports `.zst` compressed files. Works with any subreddit — not hardcoded.
 
 Usernames are stored only as a SHA-256 hash. A study that has to contact people (such as trial
 recruitment) adds `--keep-usernames`: each post and comment then also keeps its author's Reddit
-username, which the import stores in the `usernames` table, and each post's link (`posts.metadata`). That corpus and database name people next to
+username, which the import stores in the `usernames` table, with each post's and comment's link in `posts.metadata`. That corpus and database name people next to
 what they wrote about their health, so keep them out of Git and shared storage.
 
 

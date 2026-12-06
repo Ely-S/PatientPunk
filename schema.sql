@@ -95,7 +95,8 @@ CREATE INDEX idx_cond_run  ON conditions(run_id);
 CREATE INDEX idx_cond_post ON conditions(post_id);
 
 -- A treatment a post names itself (the treatment pipeline's drugs_direct), whether or not the author
--- used it: a carer names the patient's treatment, and advice names someone else's. A
+-- used it: a carer names the patient's treatment, and advice names someone else's. A post that only
+-- asks questions ("has anyone tried LDN?") names none, as extraction drops it. A
 -- treatment_reports row is the author's own use.
 CREATE TABLE treatment_mentions (
     post_id TEXT NOT NULL REFERENCES posts(post_id),
