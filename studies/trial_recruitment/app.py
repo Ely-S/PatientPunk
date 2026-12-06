@@ -31,6 +31,10 @@ FIELD_LABELS = {
 }
 
 
+def day(seconds: int | None) -> str:
+    return datetime.fromtimestamp(seconds, UTC).strftime("%d %b %Y") if seconds else "?"
+
+
 @st.cache_resource(show_spinner="Loading the database", max_entries=2)
 def load_study(db_path: Path, modified: float) -> tuple[list[Person], str]:
     """(people, corpus summary) for a database, loaded again when the file changes."""
@@ -38,7 +42,6 @@ def load_study(db_path: Path, modified: float) -> tuple[list[Person], str]:
         posts, first, last = conn.execute("SELECT COUNT(*), MIN(post_date), MAX(post_date) FROM posts").fetchone()
         model = conn.execute("SELECT json_extract(config, '$.model') FROM extraction_runs "
                              "WHERE extraction_type = 'demographics' ORDER BY run_id DESC").fetchone()
-        day = lambda seconds: datetime.fromtimestamp(seconds, UTC).strftime("%d %b %Y") if seconds else "?"
         summary = f"{posts:,} posts and comments, {day(first)} to {day(last)}, read by {model[0] if model and model[0] else 'no model yet'}"
         return load_people(conn), summary
 
@@ -139,10 +142,6 @@ def criteria_form(people: list[Person]) -> Criteria:
         include_minor_authors=include_minor_authors)
 
 
-def day(seconds: int) -> str:
-    return datetime.fromtimestamp(seconds, UTC).strftime("%d %b %Y")
-
-
 def contact_note(person: Person, contacted: dict[str, tuple[str, int]]) -> str:
     status, at = contacted.get((person.username or "").lower(), ("", 0))
     return f"{status.capitalize()} {day(at)}" if status else ""
@@ -235,9 +234,9 @@ def main() -> None:
     parser.add_argument("--contacts", type=Path, help="who was messaged or opted out; one for every community")
     args = parser.parse_args()
     db_path, contacts_path = args.db, args.contacts
-    if db_path is None or not db_path.exists() or contacts_path is None:
-        st.error(f"No database at {db_path}, or no --contacts. Start the page with -- --db <path> --contacts <path>, "
-                 "for a database built with the main pipeline: see the study's README.md.")
+    if db_path is None or not db_path.exists() or contacts_path is None or not contacts_path.exists():
+        st.error(f"No database at {db_path}, or no contacts record at {contacts_path}. Start the page with -- --db "
+                 "<path> --contacts <path>; the study's README.md says how to build the one and create the other.")
         st.stop()
     wal = db_path.with_name(f"{db_path.name}-wal")  # a run still writing changes this, not the database file
     people, summary = load_study(db_path, max(path.stat().st_mtime for path in (db_path, wal) if path.exists()))
