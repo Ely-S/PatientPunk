@@ -172,7 +172,7 @@ def run_canonicalization(config: "PipelineConfig") -> dict[str, str]:
     all_canonical = {v for v in canon_map.values() if v.strip()}
     count = upsert_treatments(config.db_path, all_canonical, aliases_for)
     log.info(f"{count} treatments in database.")
-    log.info(f"{replace_mentions(config.db_path, tagged)} treatments named by their posts stored.")
+    log.info(f"{replace_mentions(config.db_path, tagged)} treatment mentions stored.")
 
     return canon_map
 
