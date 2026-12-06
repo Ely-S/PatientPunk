@@ -288,7 +288,8 @@ def read_patient_role(client, text: str) -> list[tuple[str, str, str]] | object:
         return BLOCKED  # the filter blocks the same post every time: recorded as read, with nothing found
 
 
-# Posts no patient_role run has read (the same shape as UNREAD_POSTS, so _plan can count them).
+# Posts no patient_role run has read. The same shape as UNREAD_POSTS, so _plan can count them; the run id
+# is always 0 here, because the role step has no --reread checkpoint.
 UNREAD_FOR_ROLE = (
     "FROM posts p WHERE p.user_id != ? AND NOT EXISTS ("
     "  SELECT 1 FROM patient_role_post_runs pr WHERE pr.post_id = p.post_id AND pr.run_id >= ?)")
