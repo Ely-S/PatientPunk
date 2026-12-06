@@ -25,6 +25,7 @@ dependencies = [
     "seaborn>=0.13",
     "statsmodels>=0.14",
     "openai>=2.45.0",
+    "pyyaml>=6.0",
 ]
 
 # Runtime extras -- installable with pip: `pip install '.[cluster,openai]'`

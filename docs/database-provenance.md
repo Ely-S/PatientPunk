@@ -6,6 +6,16 @@ Create the YAML with `status: running` before the first command of a run expecte
 
 Publishing is a separate step. Upload a database to private S3 only when the user or the task asks for it; until then `publication.status` is `local`. Once a database and its YAML are uploaded and verified, both are frozen: never overwrite either object or edit the YAML again. A correction or rerun is a new snapshot under a new key, with a YAML whose `supersedes` names the earlier one.
 
+## What the pipeline records itself
+
+The pipeline's entry points (`import_posts.py`, `extract_demographics_conditions.py`, `run_sentiment_pipeline.py`, `run_dose_pipeline.py`, `run_effects_pipeline.py`) keep the YAML for the database their `--db` or `--output-db` names, through `src/utilities/provenance.py`:
+
+- The first one creates `<stem>_provenance.yaml` with `status: running` and what the code can observe: code, environment, schema and lockfile hashes, model.
+- Each appends its command, from named roots, with its times, exit code and commit. A failed or interrupted command marks the record so until the next one. A `--dry-run` changes no database and isn't recorded.
+- After the last writer exits, `python src/utilities/provenance.py finalize --db <database>` does [Finalizing the database](#finalizing-the-database): it checkpoints, checks integrity, hashes, records table counts and run IDs, and closes the record as `completed`. It refuses a database with unmerged writes.
+
+What only a person knows stays `TODO` for them: purpose, inputs, processing, validation checks and comments. So do commands run outside these entry points, such as creating the database from `schema.sql` or a hand correction. Fill those in before handing the database off.
+
 ## Required evidence
 
 1. **Identity:** filename, purpose, run ID, status, dates, record method, and any snapshot it supersedes.
