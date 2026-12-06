@@ -11,6 +11,7 @@ from datetime import UTC, date, datetime
 from typing import Literal
 
 from patientpunk.conditions import condition_matches
+from patientpunk.db import PROFILE_FIELDS
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from import_posts import DELETED_USER_ID
@@ -166,7 +167,8 @@ def load_people(conn: sqlite3.Connection) -> list[Person]:
                     + [row for row in own[user] if row[0] in ("country", "state", "city")])
             # Resolved as an author's own are (resolve_demographics): the age advanced to their newest post.
             profile, _ = _resolve([(c[6], c[0], c[1], c[2]) for c in about if c[1] in ("age", "sex")], last_post)
-            age, sex = profile[1], profile[2]  # _resolve's order: age_bucket, age, sex, ...
+            resolved = dict(zip(PROFILE_FIELDS, profile))
+            age, sex = resolved["age"], resolved["sex"]
         facts = {(name, value if name in ("condition", "treatment") else ""):
                  Fact(field=name, value=value, detail=detail, quote=quote, url=link)
                  for name, value, detail, quote, link, *_ in rows + [claim[1:] for claim in about]}
@@ -209,13 +211,14 @@ def search(conn: sqlite3.Connection, people: list[Person], criteria: Criteria) -
 
     from utilities.db import post_text  # here, not at the top: utilities reads the LLM settings on import
 
+    conn.create_function("casefold", 1, str.casefold, deterministic=True)  # SQLite's lower() folds ASCII only
     found = defaultdict(list)  # each person's posts holding a keyword, with the words around it
     for keyword in c.keywords:
         for user, title, body, parent, url in conn.execute(
                 f"SELECT p.user_id, p.title, p.body_text, p.parent_id, {_URL} FROM posts p "
-                f"WHERE instr(lower({_TEXT}), lower(?))", (keyword,)):
+                f"WHERE instr(casefold({_TEXT}), ?)", (keyword.casefold(),)):
             text = post_text(title, body, parent)
-            at = max(text.lower().find(keyword.lower()), 0)
+            at = max(text.casefold().find(keyword.casefold()), 0)
             found[user].append(Fact(field="keyword", value=keyword, url=url,
                                     quote=text[max(0, at - 80):at + len(keyword) + 80].strip()))
 
