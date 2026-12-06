@@ -21,7 +21,7 @@ from pathlib import Path
 # Add src to path for imports
 sys.path.insert(0, str(Path(__file__).parent))
 
-from utilities.db import ReportWriter, upsert_treatments
+from utilities.db import ReportWriter, replace_mentions, upsert_treatments
 from utilities import PipelineConfig, TAGGED_MENTIONS, get_client, get_git_commit, log, MODEL_FAST, MODEL_STRONG
 from pipeline.extract import run_extraction
 from pipeline.canonicalize import run_canonicalization
@@ -54,6 +54,7 @@ def run_pipeline(config: PipelineConfig, *, skip_extract: bool = False, skip_can
         all_drugs = {d for e in tagged for d in e.get("drugs_direct", []) + e.get("drugs_context", []) if d.strip()}
         count = upsert_treatments(config.db_path, all_drugs)
         log.info(f"{count} treatments in database (no aliases).")
+        log.info(f"{replace_mentions(config.db_path, tagged)} treatment mentions stored.")
 
     run_config = {
         "models": {"fast": MODEL_FAST, "strong": MODEL_STRONG},
