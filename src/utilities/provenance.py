@@ -1,10 +1,11 @@
 """Keep a database's provenance YAML (docs/database-provenance.md) from the pipeline itself.
 
-Each pipeline entry point runs inside recorded(): its command is appended to <stem>_provenance.yaml
-beside the database it writes before it runs, and its end and exit code after. The first one creates
-the file with what the code can observe (commit, environment, schema, model). finalize() checkpoints,
-checks and hashes the finished database into the output section and closes the record. What only a
-person knows (purpose, inputs, processing, validation, comments) is marked TODO for them.
+Each pipeline entry point runs main() inside recorded(stage). Once main() has parsed its arguments it
+calls writes(db) with the database it writes, which appends its command to <stem>_provenance.yaml beside
+it before the run starts; recorded() adds the command's end and exit code. The first command creates the
+file with what the code can observe (code, environment, model). finalize() checkpoints, checks and hashes
+the finished database into the output section and closes the record. What only a person knows (purpose,
+inputs, processing, validation) is left in the doc's empty shapes, with a TODO in comments.
 
     python src/utilities/provenance.py finalize --db data/posts.db
 """
@@ -22,11 +23,16 @@ from contextlib import closing, contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 
-import yaml
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-ROOT = Path(__file__).resolve().parents[2]
-DATA = Path(os.environ.get("PATIENTPUNK_DATA") or ROOT.parent / "PatientPunk_data")
-TODO = "TODO: fill in (docs/database-provenance.md)"
+import yaml  # noqa: E402
+
+from utilities import MODEL_FAST, MODEL_STRONG, ROOT, data_root, get_git_commit, git_is_dirty, log, run_settings  # noqa: E402
+
+TODO = ("TODO: fill in database.purpose, inputs, processing, validation.checks, environment.config_and_prompts "
+        "and environment.nonsecret_overrides, and add any command run outside the pipeline's entry points "
+        "(docs/database-provenance.md)")
+_run: dict = {}  # the entry point recorded() wraps: its stage, then its database and command once writes() names them
 
 
 def _now() -> str:
@@ -44,7 +50,7 @@ def _sha256(path: Path) -> str:
 def named(path: Path) -> str:
     """A path from a named root, "data:..." or "repo:...", never a machine-local absolute path."""
     path = path.resolve()
-    for name, root in (("data", DATA), ("repo", ROOT)):
+    for name, root in (("data", data_root()), ("repo", ROOT)):
         if path.is_relative_to(root.resolve()):
             relative = path.relative_to(root.resolve()).as_posix()
             return f"{name}:{'' if relative == '.' else relative}"
@@ -62,41 +68,41 @@ def _yaml_path(db: Path) -> Path:
     return db.with_name(f"{db.stem}_provenance.yaml")
 
 
-def _observed() -> dict:
-    """What each command ran with beyond its commit: the model, and whether the tree was clean."""
-    from utilities import LLM_PROVIDER, MODEL_FAST, MODEL_STRONG, git_is_dirty
-
-    return {"model": {"provider": LLM_PROVIDER, "fast": MODEL_FAST, "strong": MODEL_STRONG},
-            "working_tree": {True: "dirty", False: "clean"}.get(git_is_dirty(), "unknown")}
-
-
-def _new_record(db: Path, commit: str) -> dict:
-    observed = _observed()
+def _code(commit: str) -> dict:
+    """The doc's code section for a command run from ``commit``."""
     remote = re.sub(r"^(?:ssh://)?git@([^:/]+)[:/]", r"https://\1/", _git("remote", "get-url", "origin").removesuffix(".git"))
     repository = re.sub(r"(?<=://)[^@/]*@", "", remote)  # never the credentials a remote URL may embed
+    return {"repository": repository, "branch": _git("rev-parse", "--abbrev-ref", "HEAD"), "commit_sha": commit,
+            "commit_url": f"{repository}/commit/{commit}",
+            "commit_on_github": bool(_git("branch", "--remotes", "--contains", commit)),  # as this clone last fetched
+            "working_tree": {True: "dirty", False: "clean"}.get(git_is_dirty(), "unknown"),
+            "code_outside_commit": [  # the tracked files that differ from the commit; -z: names unquoted
+                {"path": f"repo:{name}", "sha256": _sha256(ROOT / name) if (ROOT / name).exists() else "deleted"}
+                for name in _git("diff", "--name-only", "-z", "HEAD").split("\0") if name]}
+
+
+def _new_record(db: Path, code: dict) -> dict:
+    blob = f"{code['repository']}/blob/{code['commit_sha']}"
     return {
         "schema_version": 1, "record_kind": "database_provenance", "record_method": "contemporaneous",
-        "database": {"filename": db.name, "purpose": TODO, "run_id": f"{db.stem}-{_now()[:10]}", "status": "running",
+        "database": {"filename": db.name, "purpose": None, "run_id": f"{db.stem}-{_now()[:10]}", "status": "running",
                      "started_utc": _now(), "completed_utc": None, "supersedes": None},
-        "code": {"repository": repository, "branch": _git("rev-parse", "--abbrev-ref", "HEAD"), "commit_sha": commit,
-                 "commit_url": f"{repository}/commit/{commit}",
-                 "commit_on_github": bool(_git("branch", "--remotes", "--contains", commit)),  # as this clone last fetched
-                 "working_tree": observed["working_tree"],
-                 "code_outside_commit": TODO},  # each command lists its changed_files; add files outside Git
+        "code": code,
         "environment": {"os": platform.platform(), "runtime": f"Python {platform.python_version()}",
-                        "dependency_lockfile": f"repo:uv.lock, SHA-256 {_sha256(ROOT / 'uv.lock')}",
-                        "schema": f"repo:schema.sql, SHA-256 {_sha256(ROOT / 'schema.sql')}",
-                        "model": observed["model"], "nonsecret_overrides": TODO},
-        "inputs": TODO, "processing": TODO, "commands": [], "output": None, "validation": {"checks": TODO},
+                        "dependency_lockfile": f"{blob}/uv.lock, SHA-256 {_sha256(ROOT / 'uv.lock')}",
+                        "schema": f"{blob}/schema.sql, SHA-256 {_sha256(ROOT / 'schema.sql')}",
+                        "config_and_prompts": [],
+                        "model": run_settings() | {"model_fast": MODEL_FAST, "model_strong": MODEL_STRONG},
+                        "nonsecret_overrides": []},
+        "inputs": [], "processing": {}, "commands": [], "output": None, "validation": {"checks": []},
         "publication": {"status": "local", "s3_uri": None, "s3_version_id": None, "uploaded_utc": None,
                         "downloaded_sha256_matches": None, "catalog_copy_uri": None, "catalog_verified_utc": None},
-        "comments": [],
+        "comments": [TODO],
     }
 
 
-def _load(db: Path, commit: str = "") -> dict:
-    path = _yaml_path(db)
-    return yaml.safe_load(path.read_text(encoding="utf-8")) if path.exists() else _new_record(db, commit)
+def _load(db: Path) -> dict:
+    return yaml.safe_load(_yaml_path(db).read_text(encoding="utf-8"))
 
 
 def _save(db: Path, record: dict) -> None:
@@ -114,51 +120,37 @@ def _arg(arg: str) -> str:
     return named(Path(arg)) if ("/" in arg or "\\" in arg) and Path(arg).parent.exists() else arg
 
 
-def _changed_files() -> list[dict]:
-    """The tracked files that differ from the commit, with their SHA-256: the code the commit lacks."""
-    return [{"path": f"repo:{name}", "sha256": _sha256(ROOT / name) if (ROOT / name).exists() else "deleted"}
-            for name in _git("diff", "--name-only", "-z", "HEAD").split("\0") if name]  # -z: names unquoted
-
-
-def _database_arg() -> Path | None:
-    """The database this command writes, read from sys.argv as argparse reads it ("--db=x.db" counts
-    too); None for --help, which writes nothing. Arguments it can't read are left to main() to refuse."""
-    # No abbreviations: "--output" is run_sentiment_pipeline's --output-dir, not --output-db.
-    parser = argparse.ArgumentParser(add_help=False, exit_on_error=False, allow_abbrev=False)
-    parser.add_argument("--db", "--output-db", dest="db", type=Path)
-    parser.add_argument("-h", "--help", action="store_true")
-    try:
-        known, _ = parser.parse_known_args(sys.argv[1:])
-    except (argparse.ArgumentError, SystemExit):
-        return None
-    return None if known.help else known.db
-
-
-@contextmanager
-def recorded(stage: str) -> Iterator[None]:
-    """Record this process's command in the YAML of the database it writes (--db or --output-db):
-    before it runs, then with its outcome. A --dry-run is recorded too, as a step may add missing
-    tables before it plans; a run with no database (--help) isn't. A completed record is a frozen
-    snapshot, so any run on its database is refused."""
-    db = _database_arg()
-    if db is None:
-        yield
+def writes(db: Path) -> None:
+    """Called by an entry point once it has parsed its arguments, with the database it writes: records its
+    command in that database's YAML before the run starts. Outside recorded() (a test, a notebook) it does
+    nothing. A completed record is a frozen snapshot, so any run on its database is refused."""
+    if "stage" not in _run:
         return
-    if _yaml_path(db).exists() and _load(db)["database"]["status"] == "completed":
+    exists = _yaml_path(db).exists()
+    if exists and _load(db)["database"]["status"] == "completed":
         raise SystemExit(f"{db.name} is a finalized snapshot: write to a copy under a new name, whose YAML supersedes it")
-    from utilities import get_git_commit
-
     commit = get_git_commit()
-    record = _load(db, commit)
-    command = {"stage": stage, "cwd": named(Path.cwd()), "command": shlex.join(["python", *map(_arg, sys.argv)]),
+    code = _code(commit)
+    record = _load(db) if exists else _new_record(db, code)
+    record["code"] = code  # the code of the newest command; each command keeps its own commit
+    command = {"stage": _run["stage"], "cwd": named(Path.cwd()), "command": shlex.join(["python", *map(_arg, sys.argv)]),
                "shell": Path(os.environ.get("SHELL") or "unknown").name,  # COMSPEC names cmd.exe even under PowerShell
-               "started_utc": _now(), "ended_utc": None, "exit_code": None, "commit": commit, **_observed(),
-               "changed_files": _changed_files(), "log": None}
+               "started_utc": _now(), "ended_utc": None, "exit_code": None, "commit": commit, "log": None}
     for dead in (c for c in record["commands"] if c["exit_code"] is None):  # killed before its outcome was written
         dead["exit_code"] = "unknown: the process ended without recording one"
     record["commands"].append(command)
     record["database"]["status"] = "running"
     _save(db, record)
+    _run.update(db=db, command=command)
+
+
+@contextmanager
+def recorded(stage: str) -> Iterator[None]:
+    """Run an entry point's main() so its command, once it names its database with writes(), is recorded with
+    its outcome. ``stage`` is the run's extraction_type where it has one. A run that never calls writes()
+    (--help, bad arguments) isn't recorded."""
+    _run.clear()
+    _run["stage"] = stage
     exit_code = 1
     try:
         yield
@@ -170,17 +162,19 @@ def recorded(stage: str) -> Iterator[None]:
         exit_code = 130
         raise
     finally:
-        try:  # a failure here must not hide the command's own error
-            record = _load(db)
-            ran = next(c for c in reversed(record["commands"])
-                       if c["started_utc"] == command["started_utc"] and c["command"] == command["command"])
-            ran.update(ended_utc=_now(), exit_code=exit_code)
-            record["database"]["status"] = {0: "running", 130: "interrupted"}.get(exit_code, "failed")
-            _save(db, record)
-        except Exception as exc:
-            if exit_code == 0:
-                raise
-            print(f"provenance: couldn't record this command's outcome: {exc!r}", file=sys.stderr)
+        if "db" in _run:
+            try:  # a failure here must not hide the command's own error
+                record = _load(_run["db"])
+                ran = next(c for c in reversed(record["commands"]) if c["started_utc"] == _run["command"]["started_utc"]
+                           and c["command"] == _run["command"]["command"])
+                ran.update(ended_utc=_now(), exit_code=exit_code)
+                record["database"]["status"] = {0: "running", 130: "interrupted"}.get(exit_code, "failed")
+                _save(_run["db"], record)
+            except Exception as exc:
+                if exit_code == 0:
+                    raise
+                log.warning("provenance: couldn't record this command's outcome: %r", exc)
+        _run.clear()
 
 
 def finalize(db: Path) -> dict:
@@ -223,5 +217,4 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    sys.path.insert(0, str(ROOT / "src"))
     main()

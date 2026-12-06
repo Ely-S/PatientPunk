@@ -12,7 +12,7 @@ from utilities import provenance
 
 @pytest.fixture
 def db(tmp_path, monkeypatch):
-    monkeypatch.setattr(provenance, "DATA", tmp_path)
+    monkeypatch.setenv("PATIENTPUNK_DATA", str(tmp_path))
     path = tmp_path / "study" / "posts.db"
     path.parent.mkdir()
     with closing(sqlite3.connect(path)) as conn:
@@ -23,6 +23,7 @@ def db(tmp_path, monkeypatch):
 def run(monkeypatch, db, *extra, fail=None, db_arg="--db"):
     monkeypatch.setattr(sys, "argv", ["src/extract_demographics_conditions.py", db_arg, str(db), *extra])
     with provenance.recorded("demographics"):
+        provenance.writes(db)  # as main() does once it has parsed its arguments
         assert record(db)["commands"][-1]["exit_code"] is None  # recorded before it runs
         if fail:
             raise fail
@@ -38,6 +39,7 @@ def test_each_run_appends_its_command_with_paths_from_named_roots(db, monkeypatc
         run(monkeypatch, db, "--limit", "5", fail=SystemExit(2))
     monkeypatch.setattr(sys, "argv", ["src/extract_demographics_conditions.py", f"--db={db}", "--limit", "1"])
     with pytest.raises(KeyboardInterrupt), provenance.recorded("demographics"):
+        provenance.writes(db)
         raise KeyboardInterrupt
     kept = record(db)
     assert [(c["command"], c["exit_code"]) for c in kept["commands"]] == [
@@ -45,15 +47,15 @@ def test_each_run_appends_its_command_with_paths_from_named_roots(db, monkeypatc
         ("python repo:src/extract_demographics_conditions.py --db data:study/posts.db --limit 5", 2),
         ("python repo:src/extract_demographics_conditions.py --db=data:study/posts.db --limit 1", 130)]
     assert kept["database"]["status"] == "interrupted"  # until the next command succeeds
-    assert len(kept["code"]["commit_sha"]) == 40 and kept["database"]["purpose"].startswith("TODO")
+    assert len(kept["code"]["commit_sha"]) == 40 and kept["comments"][0].startswith("TODO")
+    assert (kept["inputs"], kept["processing"], kept["environment"]["config_and_prompts"]) == ([], {}, [])
 
 
-@pytest.mark.parametrize("argv", [["--db", "x.db", "--help"], ["--help"], ["--other", "x"]])
-def test_help_or_a_run_without_a_database_is_not_recorded(tmp_path, monkeypatch, argv):
-    monkeypatch.chdir(tmp_path)
-    monkeypatch.setattr(sys, "argv", ["src/run_sentiment_pipeline.py", *argv])
-    with provenance.recorded("treatments"):
-        pass
+def test_a_run_that_never_names_its_database_or_runs_outside_recorded_is_not_recorded(tmp_path, monkeypatch):
+    monkeypatch.setattr(sys, "argv", ["src/run_sentiment_pipeline.py", "--help"])
+    with pytest.raises(SystemExit), provenance.recorded("treatment_sentiment"):
+        raise SystemExit(0)  # argparse's --help exits before main() calls writes()
+    provenance.writes(tmp_path / "x.db")  # a test or a notebook calling the pipeline
     assert not list(tmp_path.glob("*.yaml"))
 
 
@@ -107,13 +109,6 @@ def test_finalize_refuses_a_failed_record_a_missing_record_and_a_missing_databas
     assert not gone.exists()
 
 
-def test_an_abbreviated_option_or_help_isnt_taken_for_the_database(db, monkeypatch):
-    monkeypatch.setattr(sys, "argv", ["src/run_sentiment_pipeline.py", "--db", str(db), "--output", "outs"])
-    assert provenance._database_arg() == db  # --output is --output-dir there, not --output-db
-    monkeypatch.setattr(sys, "argv", ["src/run_dose_pipeline.py", "--db", str(db), "--help"])
-    assert provenance._database_arg() is None  # help writes nothing
-
-
 def test_a_killed_command_is_closed_by_the_next_and_the_record_can_still_be_finalized(db, monkeypatch):
     run(monkeypatch, db)
     kept = record(db)
@@ -130,4 +125,4 @@ def test_the_repository_url_never_keeps_credentials(db, monkeypatch):
     monkeypatch.setattr(provenance, "_git", lambda *args: remote.get(args[0]) or git(*args))
     run(monkeypatch, db)
     assert record(db)["code"]["repository"] == "https://github.com/Ely-S/PatientPunk"
-    assert isinstance(record(db)["commands"][0]["changed_files"], list)
+    assert isinstance(record(db)["code"]["code_outside_commit"], list)

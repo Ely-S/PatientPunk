@@ -20,7 +20,6 @@ import argparse
 import hashlib
 import json
 import math
-import os
 import random
 import re
 import sqlite3
@@ -37,6 +36,7 @@ from db_to_corpus import author_hash
 from patientpunk import llm_cache
 
 import extract_demographics_conditions as extractor
+from utilities import data_root
 from resolve_demographics import (
     _PLAIN,
     _resolve,
@@ -665,11 +665,6 @@ def evaluate(testset: Path, split: str, tag: str, *, dry_run: bool = False, runs
             f.write(json.dumps({**{k: report[k] for k in ("tag", "created_at", "split", "prompt_sha256", "model",
                                                           "code_commit", "testset_sha256")}, "runs": runs}) + "\n")
     return report
-
-
-def data_root() -> Path:
-    """$PATIENTPUNK_DATA, else the checkout's sibling PatientPunk_data/ (docs/database-provenance.md)."""
-    return Path(os.environ.get("PATIENTPUNK_DATA") or Path(__file__).resolve().parents[2] / "PatientPunk_data")
 
 
 def main():

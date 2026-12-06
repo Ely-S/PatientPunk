@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-import utilities.db as db
+import utilities
 from utilities import LLM_PROVIDER, LLM_REASONING_MODE
 from utilities.db import ReportWriter
 
@@ -31,7 +31,7 @@ def _run(path: Path, run_id: int) -> tuple[dict, int | None]:
 
 
 def test_writer_stamps_provenance_and_marks_only_a_finished_run(tmp_path, monkeypatch):
-    monkeypatch.setattr(db, "git_is_dirty", lambda: True)
+    monkeypatch.setattr(utilities, "git_is_dirty", lambda: True)
     path = _db(tmp_path / "study.db")
     with ReportWriter(path, {"provider": "caller's", "limit": 3}, "abc123") as writer:
         clean = writer.run_id
@@ -46,7 +46,7 @@ def test_writer_stamps_provenance_and_marks_only_a_finished_run(tmp_path, monkey
 
 
 def test_older_database_gains_finished_at_once(tmp_path, monkeypatch):
-    monkeypatch.setattr(db, "git_is_dirty", lambda: None)  # git unavailable: JSON null, not false
+    monkeypatch.setattr(utilities, "git_is_dirty", lambda: None)  # git unavailable: JSON null, not false
     old = _db(tmp_path / "old.db", old_runs_ddl=True)
     for _ in range(2):  # the second open must not add the column again
         with ReportWriter(old, {}, "unknown") as writer:

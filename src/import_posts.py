@@ -149,6 +149,9 @@ def main():
     parser.add_argument("--output-db", required=True)
     parser.add_argument("--subreddit")
     args = parser.parse_args()
+    from utilities.provenance import writes
+
+    writes(Path(args.output_db))  # this command goes into the database's provenance YAML
 
     from utilities.db import open_db  # here, so importing DELETED_USER_ID loads no LLM config
     with closing(open_db(Path(args.output_db))) as conn:
@@ -158,5 +161,5 @@ def main():
 if __name__ == "__main__":
     from utilities.provenance import recorded
 
-    with recorded("import"):  # appends this command to the database's provenance YAML
+    with recorded("import"):  # main() names its database to the provenance YAML with writes()
         main()

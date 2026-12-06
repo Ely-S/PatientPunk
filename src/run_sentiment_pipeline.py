@@ -125,6 +125,9 @@ def main():
              "drop to 3-4 if you see 30s+ stalls between log lines.",
     )
     args = parser.parse_args()
+    from utilities.provenance import writes
+
+    writes(Path(args.db))  # this command goes into the database's provenance YAML
 
     # --drug-file: a hand-curated alias list, first non-blank line is the
     # canonical target. Validate aggressively so an empty / unreadable file
@@ -189,5 +192,5 @@ def main():
 if __name__ == "__main__":
     from utilities.provenance import recorded
 
-    with recorded("treatments"):  # appends this command to the database's provenance YAML
+    with recorded("treatment_sentiment"):  # main() names its database to the provenance YAML with writes()
         main()

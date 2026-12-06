@@ -28,6 +28,9 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Extract stated doses per treatment report")
     add_step_arguments(parser)
     args = parser.parse_args()
+    from utilities.provenance import writes
+
+    writes(Path(args.db))  # this command goes into the database's provenance YAML
     options = step_kwargs(parser, args)  # list-file errors surface before a client is built
 
     summary = run_dose_extraction(get_client(), Path(args.db), args.drug, **options)
@@ -40,5 +43,5 @@ def main() -> None:
 if __name__ == "__main__":
     from utilities.provenance import recorded
 
-    with recorded("doses"):  # appends this command to the database's provenance YAML
+    with recorded("report_doses"):  # main() names its database to the provenance YAML with writes()
         main()

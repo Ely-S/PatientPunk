@@ -8,13 +8,13 @@ Publishing is a separate step. Upload a database to private S3 only when the use
 
 ## What the pipeline records itself
 
-The pipeline's entry points (`import_posts.py`, `extract_demographics_conditions.py`, `run_sentiment_pipeline.py`, `run_dose_pipeline.py`, `run_effects_pipeline.py`) keep the YAML for the database their `--db` or `--output-db` names, through `src/utilities/provenance.py`:
+The pipeline's entry points (`import_posts.py`, `extract_demographics_conditions.py`, `run_sentiment_pipeline.py`, `run_dose_pipeline.py`, `run_effects_pipeline.py`) keep the YAML for the database their `--db` or `--output-db` names, through `src/utilities/provenance.py`. Each runs `main()` inside `recorded(<stage>)`, and `main()` calls `writes(<database>)` once it has parsed its arguments. The stage is the run's `extraction_type` where it has one (`demographics`, `treatment_sentiment`, `report_doses`, `report_effects`), and `import` for the import.
 
-- The first one creates `<stem>_provenance.yaml` with `status: running` and what the code can observe: code, environment, schema and lockfile hashes, model.
+- The first one creates `<stem>_provenance.yaml` with `status: running` and what the code can observe: code (with the files that differ from the commit), environment, schema and lockfile hashes, model.
 - Each appends its command, from named roots, with its times, exit code and commit. A failed or interrupted command marks the record so until the next one. A `--dry-run` is recorded too, since a step may add missing tables before it plans; `--help` isn't. Any run on a finalized database is refused.
 - After the last writer exits, `python src/utilities/provenance.py finalize --db <database>` does [Finalizing the database](#finalizing-the-database): it checkpoints, checks integrity, hashes, records table counts and run IDs, and closes the record as `completed`. It refuses a database with unmerged writes.
 
-What only a person knows stays `TODO` for them: purpose, inputs, processing, validation checks and comments. So do commands run outside these entry points, such as creating the database from `schema.sql` or a hand correction. Fill those in before handing the database off.
+What only a person knows is left in the empty shapes below, with a `TODO` in `comments`: purpose, inputs, processing, validation checks, config and prompts, and overrides. So do commands run outside these entry points, such as creating the database from `schema.sql` or a hand correction. Fill those in before handing the database off.
 
 ## Required evidence
 

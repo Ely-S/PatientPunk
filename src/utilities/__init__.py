@@ -11,7 +11,8 @@ from dotenv import load_dotenv
 # Load .env from project root. override=False so explicitly-exported
 # env vars always win over .env file values. Root is the single source
 # of truth; src/.env is a fallback only if root doesn't exist.
-_root_env = Path(__file__).parent.parent.parent / ".env"
+ROOT = Path(__file__).resolve().parents[2]  # the repository
+_root_env = ROOT / ".env"
 _src_env = Path(__file__).parent.parent / ".env"
 if _root_env.exists():
     load_dotenv(_root_env, override=False)
@@ -110,14 +111,14 @@ def get_git_commit() -> str:
     import subprocess
     try:
         result = subprocess.run(
-            ["git", "rev-parse", "HEAD"], capture_output=True, text=True, check=True,
+            ["git", "rev-parse", "HEAD"], cwd=ROOT, capture_output=True, text=True, check=True,
         )
         commit = result.stdout.strip()
         # Also flag dirty working tree so downstream consumers can see if the
         # build was made from a non-clean checkout.
         try:
             dirty = subprocess.run(
-                ["git", "status", "--porcelain"], capture_output=True, text=True, check=True,
+                ["git", "status", "--porcelain"], cwd=ROOT, capture_output=True, text=True, check=True,
             ).stdout.strip()
             if dirty:
                 log.warning(
@@ -145,7 +146,7 @@ def git_is_dirty() -> bool | None:
     import subprocess
     try:
         return bool(subprocess.run(
-            ["git", "status", "--porcelain"], cwd=_root_env.parent, capture_output=True, text=True, check=True,
+            ["git", "status", "--porcelain"], cwd=ROOT, capture_output=True, text=True, check=True,
         ).stdout.strip())
     except (subprocess.CalledProcessError, FileNotFoundError) as e:
         log.warning(
@@ -168,6 +169,17 @@ LLM_REASONING_MODE = "not_applicable" if LLM_PROVIDER != "openrouter" else "disa
 # (comma-separated) sends every request to those providers only; a run stops rather than fall back.
 LLM_PROVIDER_ORDER = ([p.strip() for p in os.environ.get("LLM_PROVIDER_ORDER", "").split(",") if p.strip()]
                       if LLM_PROVIDER == "openrouter" else [])
+
+
+def run_settings() -> dict:
+    """What every run records about what produced it, beside its own settings (extraction_runs.config)."""
+    return {"provider": LLM_PROVIDER, "provider_order": LLM_PROVIDER_ORDER, "reasoning_mode": LLM_REASONING_MODE,
+            "git_dirty": git_is_dirty()}
+
+
+def data_root() -> Path:
+    """$PATIENTPUNK_DATA, else the checkout's sibling PatientPunk_data/ (docs/database-provenance.md)."""
+    return Path(os.environ.get("PATIENTPUNK_DATA") or ROOT.parent / "PatientPunk_data")
 
 
 class _ORStream:

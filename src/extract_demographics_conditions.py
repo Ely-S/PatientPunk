@@ -431,6 +431,9 @@ def main():
                         help="Print how many posts (one model call each), users and approximate input tokens a run would "
                              "send, then exit without calling the model")
     args = parser.parse_args()
+    from utilities.provenance import writes
+
+    writes(args.db)  # this command goes into the database's provenance YAML
     if args.limit < 0:
         parser.error("--limit must be nonnegative")
     if args.reread and args.limit:
@@ -443,5 +446,5 @@ def main():
 if __name__ == "__main__":
     from utilities.provenance import recorded
 
-    with recorded("demographics"):  # appends this command to the database's provenance YAML
+    with recorded("demographics"):  # main() names its database to the provenance YAML with writes()
         main()
