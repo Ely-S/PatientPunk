@@ -48,8 +48,8 @@ def test_each_run_appends_its_command_with_paths_from_named_roots(db, monkeypatc
     assert len(kept["code"]["commit_sha"]) == 40 and kept["database"]["purpose"].startswith("TODO")
 
 
-@pytest.mark.parametrize("argv", [["--db", "x.db", "--dry-run"], ["--db=x.db", "--dry-run"], ["--help"]])
-def test_a_dry_run_or_a_run_without_a_database_is_not_recorded(tmp_path, monkeypatch, argv):
+@pytest.mark.parametrize("argv", [["--db", "x.db", "--help"], ["--help"], ["--other", "x"]])
+def test_help_or_a_run_without_a_database_is_not_recorded(tmp_path, monkeypatch, argv):
     monkeypatch.chdir(tmp_path)
     monkeypatch.setattr(sys, "argv", ["src/run_sentiment_pipeline.py", *argv])
     with provenance.recorded("treatments"):
@@ -109,9 +109,9 @@ def test_finalize_refuses_a_failed_record_a_missing_record_and_a_missing_databas
 
 def test_an_abbreviated_option_or_help_isnt_taken_for_the_database(db, monkeypatch):
     monkeypatch.setattr(sys, "argv", ["src/run_sentiment_pipeline.py", "--db", str(db), "--output", "outs"])
-    assert provenance._database_arg() == (db, False)  # --output is --output-dir there, not --output-db
+    assert provenance._database_arg() == db  # --output is --output-dir there, not --output-db
     monkeypatch.setattr(sys, "argv", ["src/run_dose_pipeline.py", "--db", str(db), "--help"])
-    assert provenance._database_arg() == (db, True)
+    assert provenance._database_arg() is None  # help writes nothing
 
 
 def test_a_killed_command_is_closed_by_the_next_and_the_record_can_still_be_finalized(db, monkeypatch):

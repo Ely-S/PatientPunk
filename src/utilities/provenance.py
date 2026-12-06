@@ -62,9 +62,16 @@ def _yaml_path(db: Path) -> Path:
     return db.with_name(f"{db.stem}_provenance.yaml")
 
 
-def _new_record(db: Path, commit: str) -> dict:
+def _observed() -> dict:
+    """What each command ran with beyond its commit: the model, and whether the tree was clean."""
     from utilities import LLM_PROVIDER, MODEL_FAST, MODEL_STRONG, git_is_dirty
 
+    return {"model": {"provider": LLM_PROVIDER, "fast": MODEL_FAST, "strong": MODEL_STRONG},
+            "working_tree": {True: "dirty", False: "clean"}.get(git_is_dirty(), "unknown")}
+
+
+def _new_record(db: Path, commit: str) -> dict:
+    observed = _observed()
     remote = re.sub(r"^(?:ssh://)?git@([^:/]+)[:/]", r"https://\1/", _git("remote", "get-url", "origin").removesuffix(".git"))
     repository = re.sub(r"(?<=://)[^@/]*@", "", remote)  # never the credentials a remote URL may embed
     return {
@@ -74,13 +81,12 @@ def _new_record(db: Path, commit: str) -> dict:
         "code": {"repository": repository, "branch": _git("rev-parse", "--abbrev-ref", "HEAD"), "commit_sha": commit,
                  "commit_url": f"{repository}/commit/{commit}",
                  "commit_on_github": bool(_git("branch", "--remotes", "--contains", commit)),  # as this clone last fetched
-                 "working_tree": {True: "dirty", False: "clean"}.get(git_is_dirty(), "unknown"),
+                 "working_tree": observed["working_tree"],
                  "code_outside_commit": TODO},  # each command lists its changed_files; add files outside Git
         "environment": {"os": platform.platform(), "runtime": f"Python {platform.python_version()}",
                         "dependency_lockfile": f"repo:uv.lock, SHA-256 {_sha256(ROOT / 'uv.lock')}",
                         "schema": f"repo:schema.sql, SHA-256 {_sha256(ROOT / 'schema.sql')}",
-                        "model": {"provider": LLM_PROVIDER, "fast": MODEL_FAST, "strong": MODEL_STRONG},
-                        "nonsecret_overrides": TODO},
+                        "model": observed["model"], "nonsecret_overrides": TODO},
         "inputs": TODO, "processing": TODO, "commands": [], "output": None, "validation": {"checks": TODO},
         "publication": {"status": "local", "s3_uri": None, "s3_version_id": None, "uploaded_utc": None,
                         "downloaded_sha256_matches": None, "catalog_copy_uri": None, "catalog_verified_utc": None},
@@ -111,50 +117,42 @@ def _arg(arg: str) -> str:
 def _changed_files() -> list[dict]:
     """The tracked files that differ from the commit, with their SHA-256: the code the commit lacks."""
     return [{"path": f"repo:{name}", "sha256": _sha256(ROOT / name) if (ROOT / name).exists() else "deleted"}
-            for name in _git("diff", "--name-only", "HEAD").splitlines()]
+            for name in _git("diff", "--name-only", "-z", "HEAD").split("\0") if name]  # -z: names unquoted
 
 
-def _database_arg() -> tuple[Path | None, bool]:
-    """(the database this command writes, whether it is a dry run), read from sys.argv as argparse
-    reads it ("--db=x.db" counts too). Arguments it can't read are left to main() to refuse."""
+def _database_arg() -> Path | None:
+    """The database this command writes, read from sys.argv as argparse reads it ("--db=x.db" counts
+    too); None for --help, which writes nothing. Arguments it can't read are left to main() to refuse."""
     # No abbreviations: "--output" is run_sentiment_pipeline's --output-dir, not --output-db.
     parser = argparse.ArgumentParser(add_help=False, exit_on_error=False, allow_abbrev=False)
     parser.add_argument("--db", "--output-db", dest="db", type=Path)
-    parser.add_argument("--dry-run", "-h", "--help", dest="dry_run", action="store_true")  # help writes nothing either
+    parser.add_argument("-h", "--help", action="store_true")
     try:
         known, _ = parser.parse_known_args(sys.argv[1:])
     except (argparse.ArgumentError, SystemExit):
-        return None, False
-    return known.db, known.dry_run
+        return None
+    return None if known.help else known.db
 
 
 @contextmanager
 def recorded(stage: str) -> Iterator[None]:
     """Record this process's command in the YAML of the database it writes (--db or --output-db):
-    before it runs, then with its outcome. A --dry-run, or a run with no database (--help), isn't
-    recorded. A completed record is a frozen snapshot, so any run on its database is refused, a dry
-    run included: a step may add missing tables before it plans."""
-    db, dry_run = _database_arg()
-    if db is not None and _yaml_path(db).exists() and _load(db)["database"]["status"] == "completed":
-        raise SystemExit(f"{db.name} is a finalized snapshot: write to a copy under a new name, whose YAML supersedes it")
-    if db is None or dry_run:
+    before it runs, then with its outcome. A --dry-run is recorded too, as a step may add missing
+    tables before it plans; a run with no database (--help) isn't. A completed record is a frozen
+    snapshot, so any run on its database is refused."""
+    db = _database_arg()
+    if db is None:
         yield
         return
-    from utilities import (
-        LLM_PROVIDER,
-        MODEL_FAST,
-        MODEL_STRONG,
-        get_git_commit,
-        git_is_dirty,
-    )
+    if _yaml_path(db).exists() and _load(db)["database"]["status"] == "completed":
+        raise SystemExit(f"{db.name} is a finalized snapshot: write to a copy under a new name, whose YAML supersedes it")
+    from utilities import get_git_commit
 
     commit = get_git_commit()
     record = _load(db, commit)
     command = {"stage": stage, "cwd": named(Path.cwd()), "command": shlex.join(["python", *map(_arg, sys.argv)]),
                "shell": Path(os.environ.get("SHELL") or "unknown").name,  # COMSPEC names cmd.exe even under PowerShell
-               "started_utc": _now(), "ended_utc": None, "exit_code": None, "commit": commit,
-               "model": {"provider": LLM_PROVIDER, "fast": MODEL_FAST, "strong": MODEL_STRONG},
-               "working_tree": {True: "dirty", False: "clean"}.get(git_is_dirty(), "unknown"),
+               "started_utc": _now(), "ended_utc": None, "exit_code": None, "commit": commit, **_observed(),
                "changed_files": _changed_files(), "log": None}
     for dead in (c for c in record["commands"] if c["exit_code"] is None):  # killed before its outcome was written
         dead["exit_code"] = "unknown: the process ended without recording one"
