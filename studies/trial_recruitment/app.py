@@ -162,13 +162,12 @@ def people_table(people: list[Person], contacted: dict[str, tuple[str, int]]) ->
     } for person in people])
 
 
-def invitation_form() -> tuple[str, str]:
-    """(subject, message) for the Message button, from invitation.txt, editable here for this session."""
-    subject, message = invitation.split(invitation.template())
-    with st.sidebar.expander("Invitation message"):
-        st.caption("Sent by you, one person at a time, from Reddit's own message page. {username} becomes the "
-                   "person's username. Use the trial's approved wording, and never mention what they posted.")
-        return st.text_input("Subject", subject), st.text_area("Message", message, height=260)
+def invitation_fields(username: str) -> tuple[str, str]:
+    """(subject, message) for one person: invitation.txt filled in with their username, editable here."""
+    subject, message = (text.replace("{username}", username) for text in invitation.split(invitation.template()))
+    return (st.text_input("Subject", subject, key=f"subject-{username}"),
+            st.text_area("Message", message, height=220, key=f"message-{username}",
+                         help="Use the trial's approved wording, and never mention what they posted."))
 
 
 def save(contacts_path: Path, username: str, status: str) -> None:
@@ -180,8 +179,7 @@ def save(contacts_path: Path, username: str, status: str) -> None:
     st.rerun()
 
 
-def show_person(person: Person, subject: str, message: str, contacts_path: Path,
-                contacted: dict[str, tuple[str, int]]) -> None:
+def show_person(person: Person, contacts_path: Path, contacted: dict[str, tuple[str, int]]) -> None:
     who = {"patient": " The patient is the author.",
            "carer": f" The patient is the author's {person.relation or 'relative'}."}.get(person.role, "")
     if person.username:
@@ -192,6 +190,7 @@ def show_person(person: Person, subject: str, message: str, contacts_path: Path,
                f"{person.posts} post{'' if person.posts == 1 else 's'}, last posted {person.last_active}.")
     if person.username:
         status, when = contacted.get(person.username.lower(), (None, 0))
+        subject, message = invitation_fields(person.username)
         draft = invitation.PLACEHOLDER in subject + message
         buttons = st.container(horizontal=True)
         buttons.link_button(f"Message {reddit_name(person.username)} on Reddit",
@@ -207,7 +206,7 @@ def show_person(person: Person, subject: str, message: str, contacts_path: Path,
             contacts.OPTED_OUT: f"Opted out on {day(when)}. Don't contact them again.",
             contacts.MESSAGED: f"Messaged on {day(when)}. If they reply that they'd rather not hear from us, "
                                "press They opted out.",
-        }.get(status, "Replace the placeholder invitation in the sidebar first." if draft else
+        }.get(status, "Replace the PLACEHOLDER text above first." if draft else
               "Opens Reddit's message page with this invitation filled in. Nothing is sent until you press Send "
               "there; then press I sent it."))
     def order(fact) -> int:  # as FIELD_LABELS lists the fields
@@ -243,7 +242,6 @@ def main() -> None:
     people, summary = load_study(db_path, max(path.stat().st_mtime for path in (db_path, wal) if path.exists()))
     with closing(open_db(db_path)) as conn:
         result = search(conn, people, criteria_form(people))
-    subject, message = invitation_form()
 
     st.title("Trial recruitment search")
     st.caption(f"{db_path.parent.name}: {summary}.")
@@ -294,7 +292,7 @@ def main() -> None:
     right.download_button("Download quotes (JSON)", result.model_dump_json(indent=2), f"{db_path.parent.name}_matches.json",
                           "application/json")
     if chosen.selection.rows:
-        show_person(result.people[chosen.selection.rows[0]], subject, message, contacts_path, contacted)
+        show_person(result.people[chosen.selection.rows[0]], contacts_path, contacted)
 
 
 main()

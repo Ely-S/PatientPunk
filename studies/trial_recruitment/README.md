@@ -66,8 +66,9 @@ be messaged.
 
 Selecting a person opens their values with quotes and links, and a **Message** button. It opens
 Reddit's own message page addressed to them with the invitation filled in, which you read and send
-yourself; nothing is sent from the page. The invitation is `invitation.txt`, editable for the session
-in the sidebar. The button stays off while the text still says PLACEHOLDER. Use the trial's approved
+yourself; nothing is sent from the page. The subject and message are shown above the button, filled in
+from `invitation.txt` with the person's username, and can be edited there first. The button stays off
+while the text still says PLACEHOLDER. Use the trial's approved
 wording, never mention what the person posted, keep the number of messages modest, and stop on any
 complaint: Reddit can treat repeated unsolicited messages as spam. A moderator-approved post or Reddit
 ads aimed at the community are the lower-risk routes.
