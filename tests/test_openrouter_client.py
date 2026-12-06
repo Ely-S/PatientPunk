@@ -37,6 +37,7 @@ def test_openrouter_adapter_contract(monkeypatch):
             delta=SimpleNamespace(content="ok"), finish_reason="length",
         )]),
     ])
+    monkeypatch.setattr(utilities, "LLM_PROVIDER", "openrouter")
     monkeypatch.setattr(utilities, "_REASONING_OFF", True)
     monkeypatch.setattr(utilities, "LLM_PROVIDER_ORDER", [])
     client = utilities._ORClient(backend)
@@ -64,10 +65,23 @@ def test_openrouter_adapter_contract(monkeypatch):
     assert message.stop_reason == "max_tokens"
 
 
+def test_cache_key_follows_the_request_options(monkeypatch):
+    request = {"provider": "openrouter", "model": "m", "system": "s", "prompt": "p", "temperature": 0.0, "max_tokens": 10}
+    monkeypatch.setattr(utilities, "LLM_PROVIDER", "openrouter")
+
+    def key(reasoning_off):
+        monkeypatch.setattr(utilities, "_REASONING_OFF", reasoning_off)
+        return llm_cache.make_key(**request, options=utilities._request_options())
+
+    assert key(True) == key(True) != key(False)
+    assert llm_cache.make_key(**request) not in (key(True), key(False))  # entries from before options were keyed
+
+
 def test_a_pinned_upstream_provider_is_sent_without_fallback(monkeypatch):
     backend = Mock()
     backend.chat.completions.create.return_value = iter([
         SimpleNamespace(choices=[SimpleNamespace(delta=SimpleNamespace(content="ok"), finish_reason="stop")])])
+    monkeypatch.setattr(utilities, "LLM_PROVIDER", "openrouter")
     monkeypatch.setattr(utilities, "_REASONING_OFF", True)
     monkeypatch.setattr(utilities, "LLM_PROVIDER_ORDER", ["together"])
 
@@ -84,6 +98,7 @@ def test_llm_call_sends_the_pinned_provider_through_its_retries(monkeypatch):
     reply = [SimpleNamespace(choices=[SimpleNamespace(delta=SimpleNamespace(content="ok"), finish_reason="stop")])]
     backend = Mock()
     backend.chat.completions.create.side_effect = [httpx.ConnectError("dropped"), iter(reply)]
+    monkeypatch.setattr(utilities, "LLM_PROVIDER", "openrouter")
     monkeypatch.setattr(utilities, "_REASONING_OFF", True)
     monkeypatch.setattr(utilities, "LLM_PROVIDER_ORDER", ["together"])
     monkeypatch.setattr("patientpunk._utils.RETRY_DELAYS", (0, 0, 0, 0))

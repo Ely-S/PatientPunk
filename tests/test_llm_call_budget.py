@@ -72,7 +72,7 @@ def test_budget_growth_is_bounded():
 def test_only_the_fitting_budget_is_cached():
     """The budget is part of the cache key: the winning reply must land under
     the grown budget's key, and the truncated attempts must leave nothing."""
-    from utilities import LLM_PROVIDER, MODEL_FAST
+    from utilities import LLM_PROVIDER, MODEL_FAST, _request_options
 
     budgets: list[int] = []
     client = _client(350, budgets)
@@ -81,7 +81,7 @@ def test_only_the_fitting_budget_is_cached():
     def path_for(budget):
         key = llm_cache.make_key(
             provider=LLM_PROVIDER, model=MODEL_FAST, system=None,
-            prompt="prompt", temperature=0.0, max_tokens=budget,
+            prompt="prompt", temperature=0.0, max_tokens=budget, options=_request_options(),
         )
         return llm_cache.cache_path(LLM_PROVIDER, MODEL_FAST, key)
 

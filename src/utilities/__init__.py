@@ -170,6 +170,20 @@ LLM_PROVIDER_ORDER = ([p.strip() for p in os.environ.get("LLM_PROVIDER_ORDER", "
                       if LLM_PROVIDER == "openrouter" else [])
 
 
+def _request_options() -> dict | None:
+    """OpenRouter request fields beyond model, messages, temperature and max_tokens. The request
+    and its cache key both use this, so a field that changes the reply always changes the key.
+    None off OpenRouter, so those keys stay as they were."""
+    if LLM_PROVIDER != "openrouter":
+        return None
+    options = {}
+    if _REASONING_OFF:
+        options["reasoning"] = {"effort": "none"}
+    if LLM_PROVIDER_ORDER:
+        options["provider"] = {"order": LLM_PROVIDER_ORDER, "allow_fallbacks": False}
+    return options
+
+
 class _ORStream:
 
     def __init__(self, client, **kwargs) -> None:
@@ -220,11 +234,7 @@ class _ORMessages:
                temperature=0.0, extra_body=None, **_ignored):
         oai = ([{"role": "system", "content": system}] if system else []) + [
             {"role": m["role"], "content": m["content"]} for m in messages]
-        body = dict(extra_body or {})
-        if _REASONING_OFF:
-            body.setdefault("reasoning", {"effort": "none"})
-        if LLM_PROVIDER_ORDER:
-            body.setdefault("provider", {"order": LLM_PROVIDER_ORDER, "allow_fallbacks": False})
+        body = {**(_request_options() or {}), **(extra_body or {})}
         return _ORStream(self._client, model=model, messages=oai,
                          max_tokens=max_tokens, temperature=temperature,
                          extra_body=body)
@@ -395,7 +405,8 @@ def llm_call(
 
     def _cached_request(budget: int) -> str:
         return cached_completion(
-            provider=LLM_PROVIDER + "".join(f"+{p.replace('/', '_')}" for p in LLM_PROVIDER_ORDER),
+            provider=LLM_PROVIDER,
+            options=_request_options(),
             model=model,
             system=system,
             prompt=prompt,

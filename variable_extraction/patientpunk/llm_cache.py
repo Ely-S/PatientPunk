@@ -161,8 +161,11 @@ def make_key(
     prompt: str,
     temperature: float,
     max_tokens: int,
+    options: dict | None = None,
 ) -> str:
-    """SHA-256 hex digest of the canonical request payload."""
+    """SHA-256 hex digest of the canonical request payload. ``options`` holds the request's other
+    fields. Any dict, even an empty one, joins the payload, so a request that sends no options
+    still misses entries cached before options were keyed; None leaves the key as it was."""
     payload = {
         "provider": provider or "",
         "model": model or "",
@@ -171,6 +174,8 @@ def make_key(
         "temperature": float(temperature),
         "max_tokens": int(max_tokens),
     }
+    if options is not None:
+        payload["options"] = options
     blob = json.dumps(payload, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
     return hashlib.sha256(blob.encode("utf-8")).hexdigest()
 
@@ -208,6 +213,7 @@ def put(
     temperature: float,
     max_tokens: int,
     response_text: str,
+    options: dict | None = None,
 ) -> None:
     """Atomically write a cache entry (``.tmp`` then ``replace``)."""
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -217,6 +223,7 @@ def put(
         "model": model,
         "temperature": float(temperature),
         "max_tokens": int(max_tokens),
+        "options": options,
         "created_at": datetime.now(timezone.utc).isoformat(),
         "response_text": response_text,
     }
@@ -236,6 +243,7 @@ def cached_completion(
     max_tokens: int,
     call_fn: Callable[[], str],
     validate: Callable[[str], object] | None = None,
+    options: dict | None = None,
 ) -> str:
     """Return a cached response when enabled+hit; otherwise call ``call_fn`` and store.
 
@@ -256,6 +264,7 @@ def cached_completion(
         prompt=prompt,
         temperature=temperature,
         max_tokens=max_tokens,
+        options=options,
     )
     path = cache_path(provider, model, key)
     hit = get(path)
@@ -280,6 +289,7 @@ def cached_completion(
         temperature=temperature,
         max_tokens=max_tokens,
         response_text=text,
+        options=options,
     )
     _elog("W", key)
     return text
