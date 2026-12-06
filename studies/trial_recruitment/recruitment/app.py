@@ -15,7 +15,7 @@ import streamlit as st
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from recruitment import DATABASE, study_dir
+from recruitment import DATABASE, invitation, study_dir
 from recruitment.search import Criteria, Person, load_people, search
 
 ROLE_LABELS = {"patient": "Patients", "carer": "Carers", "unclear": "Role unclear"}
@@ -122,7 +122,16 @@ def people_table(people: list[Person]) -> pd.DataFrame:
     } for p in people])
 
 
-def show_person(person: Person) -> None:
+def invitation_form() -> tuple[str, str]:
+    """(subject, message) for the Message button, from invitation.txt, editable here for this session."""
+    subject, message = invitation.split(invitation.TEMPLATE)
+    with st.sidebar.expander("Invitation message"):
+        st.caption("Sent by you, one person at a time, from Reddit's own message page. {username} becomes the "
+                   "person's username. Use the trial's approved wording, and never mention what they posted.")
+        return st.text_input("Subject", subject), st.text_area("Message", message, height=260)
+
+
+def show_person(person: Person, subject: str, message: str) -> None:
     who = {"patient": " The patient is the author.",
            "carer": f" The patient is the author's {person.relation or 'relative'}."}.get(person.role, "")
     if person.username:  # an underscore pair would turn part of the name italic
@@ -131,6 +140,12 @@ def show_person(person: Person) -> None:
         st.subheader(f"Person #{person.person_id[:10]}")
     st.caption(f"{ROLE_LABELS[person.role][:-1] if person.role != 'unclear' else 'Role unclear'}.{who} "
                f"{person.posts} post{'' if person.posts == 1 else 's'}, last active {person.last_active}.")
+    if person.username:
+        draft = invitation.PLACEHOLDER in subject + message
+        st.link_button(f"Message u/{person.username} on Reddit", invitation.compose_link(person.username, subject, message),
+                       icon=":material/mail:", disabled=draft)
+        st.caption("Replace the placeholder invitation in the sidebar first." if draft else
+                   "Opens Reddit's message page with this invitation filled in. Nothing is sent until you press Send there.")
     facts = pd.DataFrame([{
         "What": FIELD_LABELS.get(f.field, f.field), "Value": f.value, "Detail": f.detail or "",
         "In the author's words": f.quote or "", "Post": f.url,
@@ -159,6 +174,7 @@ def main() -> None:
     people, summary = load_study(db_path, db_path.stat().st_mtime)
     with closing(sqlite3.connect(db_path)) as conn:
         result = search(conn, people, criteria_form(people))
+    subject, message = invitation_form()
 
     st.title("Trial recruitment search")
     st.caption(f"r/{subreddit}: {summary}.")
@@ -207,7 +223,7 @@ def main() -> None:
     right.download_button("Download quotes (JSON)", result.model_dump_json(indent=2), f"{subreddit}_matches.json",
                           "application/json")
     if chosen.selection.rows:
-        show_person(result.people[chosen.selection.rows[0]])
+        show_person(result.people[chosen.selection.rows[0]], subject, message)
 
 
 main()

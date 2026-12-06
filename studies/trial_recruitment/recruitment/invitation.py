@@ -1,0 +1,23 @@
+"""The invitation a recruiter sends by hand: a link to Reddit's own message page, addressed and filled
+in. Nothing is sent from here; the recruiter reads the message on Reddit and presses Send.
+
+The text lives in invitation.txt: a "Subject:" line, then the message, where {username} is the
+person's username. It must not say what we read about the person's health.
+"""
+from importlib import resources
+from urllib.parse import urlencode
+
+TEMPLATE = resources.files("recruitment").joinpath("invitation.txt").read_text(encoding="utf-8")
+PLACEHOLDER = "PLACEHOLDER"  # in the text until the trial's approved wording replaces it
+
+
+def split(template: str) -> tuple[str, str]:
+    """(subject, message) from a template whose first line is "Subject: ..."."""
+    subject, _, message = template.partition("\n")
+    return subject.removeprefix("Subject:").strip(), message.strip()
+
+
+def compose_link(username: str, subject: str, message: str) -> str:
+    """Reddit's message page addressed to ``username``, with the subject and message filled in."""
+    return "https://www.reddit.com/message/compose/?" + urlencode(
+        {"to": username, "subject": subject, "message": message.replace("{username}", username)})

@@ -144,3 +144,14 @@ def test_a_keyword_finds_posts_and_shows_the_words_around_it(conn):
 def test_a_name_that_would_be_a_path_is_refused(name):
     with pytest.raises(ValueError):
         study_dir(name)
+
+
+def test_the_invitation_link_opens_a_filled_in_message_and_the_template_starts_as_a_placeholder():
+    from urllib.parse import parse_qs, urlsplit
+
+    from recruitment import invitation
+    subject, message = invitation.split(invitation.TEMPLATE)
+    assert subject and "{username}" in message and invitation.PLACEHOLDER in message
+    link = urlsplit(invitation.compose_link("ann_58", "A trial & you", "Hi u/{username}, 50% off? No."))
+    assert (link.netloc, link.path) == ("www.reddit.com", "/message/compose/")
+    assert parse_qs(link.query) == {"to": ["ann_58"], "subject": ["A trial & you"], "message": ["Hi u/ann_58, 50% off? No."]}
