@@ -21,6 +21,10 @@ Never show more than a key's last six characters. If a key is exposed, say so at
 - Before a run that calls a paid model or service, say what it will cost; an estimate is fine. If it is more than a few dollars, ask first.
 - Never overwrite or delete an S3 object without a yes for that action that names each object that will go.
 
+# Reuse what exists
+
+Before writing code, find how the repo already does the same thing and follow it. Extend an existing helper, table pattern or script instead of adding a parallel one, and match the repo's conventions: `argparse` for command lines, `open_db`/`init_db` for databases, prompts in `src/prompts/`.
+
 # When creating Pull Requests
 1. Use detailed commit messages
 2. Every PR Needs a Description that has the following sections
