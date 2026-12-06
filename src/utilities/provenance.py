@@ -1,10 +1,10 @@
 """Keep a database's provenance YAML (docs/database-provenance.md) from the pipeline itself.
 
-Each pipeline entry point runs inside recorded(): its command, times and exit code are appended to
-<stem>_provenance.yaml beside the database it writes, and the first one creates the file with what the
-code can observe (commit, environment, schema, model). finalize() checkpoints, checks and hashes the
-finished database into the output section and closes the record. What only a person knows (purpose,
-inputs, processing, validation, comments) is marked TODO for them.
+Each pipeline entry point runs inside recorded(): its command is appended to <stem>_provenance.yaml
+beside the database it writes before it runs, and its end and exit code after. The first one creates
+the file with what the code can observe (commit, environment, schema, model). finalize() checkpoints,
+checks and hashes the finished database into the output section and closes the record. What only a
+person knows (purpose, inputs, processing, validation, comments) is marked TODO for them.
 
     python src/utilities/provenance.py finalize --db data/posts.db
 """
@@ -92,39 +92,56 @@ def _load(db: Path, commit: str = "") -> dict:
 
 
 def _save(db: Path, record: dict) -> None:
-    _yaml_path(db).write_text(yaml.safe_dump(record, sort_keys=False, allow_unicode=True, width=110), encoding="utf-8")
+    """Write through a temporary file, so an interrupted write never leaves half a YAML."""
+    tmp = _yaml_path(db).with_suffix(".yaml.tmp")
+    tmp.write_text(yaml.safe_dump(record, sort_keys=False, allow_unicode=True, width=110), encoding="utf-8")
+    tmp.replace(_yaml_path(db))
 
 
 def _arg(arg: str) -> str:
     """An argument as recorded: a path from a named root, anything else as given."""
+    if arg.startswith("--") and "=" in arg:
+        option, value = arg.split("=", 1)
+        return f"{option}={_arg(value)}"
     return named(Path(arg)) if ("/" in arg or "\\" in arg) and Path(arg).parent.exists() else arg
 
 
-def record_command(db: Path, stage: str, started: str, exit_code: int) -> None:
-    """Append the running command to the database's YAML. A failed or interrupted command marks the
-    record so until the next one; a resumed run appends its own command."""
-    from utilities import get_git_commit
-
-    commit = get_git_commit()
-    record = _load(db, commit)
-    record["commands"].append({
-        "stage": stage, "cwd": named(Path.cwd()), "command": shlex.join(["python", *map(_arg, sys.argv)]),
-        "shell": Path(os.environ.get("SHELL") or os.environ.get("COMSPEC") or "unknown").name,
-        "started_utc": started, "ended_utc": _now(), "exit_code": exit_code, "commit": commit, "log": None})
-    record["database"]["status"] = {0: "running", 130: "interrupted"}.get(exit_code, "failed")
-    _save(db, record)
+def _database_arg() -> tuple[Path | None, bool]:
+    """(the database this command writes, whether it is a dry run), read from sys.argv as argparse
+    reads it: "--db=x.db" and "--dry" count too. Arguments it can't read are left to main() to refuse."""
+    parser = argparse.ArgumentParser(add_help=False, exit_on_error=False)
+    parser.add_argument("--db", "--output-db", dest="db", type=Path)
+    parser.add_argument("--dry-run", action="store_true")
+    try:
+        known, _ = parser.parse_known_args(sys.argv[1:])
+    except (argparse.ArgumentError, SystemExit):
+        return None, False
+    return known.db, known.dry_run
 
 
 @contextmanager
 def recorded(stage: str) -> Iterator[None]:
-    """Record this process's command in the YAML of the database its --db or --output-db names. A
-    --dry-run, or a run with no database (--help), changes no database and isn't recorded."""
-    argv = sys.argv[1:]
-    db = next((argv[i + 1] for i, arg in enumerate(argv[:-1]) if arg in ("--db", "--output-db")), None)
-    if db is None or "--dry-run" in argv:
+    """Record this process's command in the YAML of the database it writes (--db or --output-db):
+    before it runs, then with its outcome. A --dry-run, or a run with no database (--help), isn't
+    recorded. A completed record is a frozen snapshot, so a run on its database is refused."""
+    db, dry_run = _database_arg()
+    if db is None or dry_run:
         yield
         return
-    started, exit_code = _now(), 1
+    from utilities import get_git_commit, git_is_dirty
+
+    commit = get_git_commit()
+    record = _load(db, commit)
+    if record["database"]["status"] == "completed":
+        raise SystemExit(f"{db.name} is a finalized snapshot: write to a copy under a new name, whose YAML supersedes it")
+    command = {"stage": stage, "cwd": named(Path.cwd()), "command": shlex.join(["python", *map(_arg, sys.argv)]),
+               "shell": Path(os.environ.get("SHELL") or os.environ.get("COMSPEC") or "unknown").name,
+               "started_utc": _now(), "ended_utc": None, "exit_code": None, "commit": commit,
+               "working_tree": {True: "dirty", False: "clean"}.get(git_is_dirty(), "unknown"), "log": None}
+    record["commands"].append(command)
+    record["database"]["status"] = "running"
+    _save(db, record)
+    exit_code = 1
     try:
         yield
         exit_code = 0
@@ -135,14 +152,31 @@ def recorded(stage: str) -> Iterator[None]:
         exit_code = 130
         raise
     finally:
-        record_command(Path(db), stage, started, exit_code)
+        try:  # a failure here must not hide the command's own error
+            record = _load(db)
+            ran = next(c for c in reversed(record["commands"])
+                       if c["started_utc"] == command["started_utc"] and c["command"] == command["command"])
+            ran.update(ended_utc=_now(), exit_code=exit_code)
+            record["database"]["status"] = {0: "running", 130: "interrupted"}.get(exit_code, "failed")
+            _save(db, record)
+        except Exception as exc:
+            if exit_code == 0:
+                raise
+            print(f"provenance: couldn't record this command's outcome: {exc!r}", file=sys.stderr)
 
 
 def finalize(db: Path) -> dict:
     """Checkpoint, check and hash the finished database into its YAML's output, and close the record
-    as completed. Run it after the last writer has exited; a later write makes a new snapshot."""
+    as completed. Run it after the last writer has exited; a later write makes a new snapshot. Only a
+    running record whose commands all finished is closed: a failed run is closed by hand, as failed."""
+    if not _yaml_path(db).exists():
+        raise RuntimeError(f"No {_yaml_path(db).name}: no pipeline command was recorded writing {db.name}")
     record = _load(db)
-    with closing(sqlite3.connect(db)) as conn:
+    unfinished = [c["stage"] for c in record["commands"] if c["exit_code"] is None]
+    if record["database"]["status"] != "running" or unfinished:
+        raise RuntimeError(f"{db.name}'s record is {record['database']['status']}, unfinished commands "
+                           f"{unfinished or 'none'}: only a running record whose commands all finished is finalized")
+    with closing(sqlite3.connect(f"{db.resolve().as_uri()}?mode=rw", uri=True)) as conn:  # never creates a database
         conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
         integrity = conn.execute("PRAGMA integrity_check").fetchone()[0]
         tables = [name for (name,) in conn.execute(

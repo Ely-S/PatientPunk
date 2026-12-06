@@ -20,9 +20,10 @@ def db(tmp_path, monkeypatch):
     return path
 
 
-def run(monkeypatch, db, *extra, fail=None):
-    monkeypatch.setattr(sys, "argv", ["src/extract_demographics_conditions.py", "--db", str(db), *extra])
+def run(monkeypatch, db, *extra, fail=None, db_arg="--db"):
+    monkeypatch.setattr(sys, "argv", ["src/extract_demographics_conditions.py", db_arg, str(db), *extra])
     with provenance.recorded("demographics"):
+        assert record(db)["commands"][-1]["exit_code"] is None  # recorded before it runs
         if fail:
             raise fail
 
@@ -35,15 +36,19 @@ def test_each_run_appends_its_command_with_paths_from_named_roots(db, monkeypatc
     run(monkeypatch, db)
     with pytest.raises(SystemExit):
         run(monkeypatch, db, "--limit", "5", fail=SystemExit(2))
+    monkeypatch.setattr(sys, "argv", ["src/extract_demographics_conditions.py", f"--db={db}", "--limit", "1"])
+    with pytest.raises(KeyboardInterrupt), provenance.recorded("demographics"):
+        raise KeyboardInterrupt
     kept = record(db)
     assert [(c["command"], c["exit_code"]) for c in kept["commands"]] == [
         ("python repo:src/extract_demographics_conditions.py --db data:study/posts.db", 0),
-        ("python repo:src/extract_demographics_conditions.py --db data:study/posts.db --limit 5", 2)]
-    assert kept["database"]["status"] == "failed"  # until the next command succeeds
+        ("python repo:src/extract_demographics_conditions.py --db data:study/posts.db --limit 5", 2),
+        ("python repo:src/extract_demographics_conditions.py --db=data:study/posts.db --limit 1", 130)]
+    assert kept["database"]["status"] == "interrupted"  # until the next command succeeds
     assert len(kept["code"]["commit_sha"]) == 40 and kept["database"]["purpose"].startswith("TODO")
 
 
-@pytest.mark.parametrize("argv", [["--db", "x.db", "--dry-run"], ["--help"]])
+@pytest.mark.parametrize("argv", [["--db", "x.db", "--dry-run"], ["--db=x.db", "--dry"], ["--help"]])
 def test_a_dry_run_or_a_run_without_a_database_is_not_recorded(tmp_path, monkeypatch, argv):
     monkeypatch.chdir(tmp_path)
     monkeypatch.setattr(sys, "argv", ["src/run_sentiment_pipeline.py", *argv])
@@ -74,3 +79,27 @@ def test_finalize_refuses_a_database_with_unmerged_writes(db, monkeypatch):
         with pytest.raises(RuntimeError, match="isn't final"):
             provenance.finalize(db)
     assert record(db)["database"]["status"] == "running"
+
+
+def test_a_finalized_database_takes_no_more_runs_and_isnt_finalized_again(db, monkeypatch):
+    run(monkeypatch, db, db_arg="--output-db")
+    provenance.finalize(db)
+    with pytest.raises(SystemExit, match="finalized snapshot"):
+        run(monkeypatch, db)
+    with pytest.raises(RuntimeError, match="completed"):
+        provenance.finalize(db)
+
+
+def test_finalize_refuses_a_failed_record_a_missing_record_and_a_missing_database(db, monkeypatch, tmp_path):
+    with pytest.raises(RuntimeError, match="No posts_provenance.yaml"):
+        provenance.finalize(db)
+    with pytest.raises(SystemExit):
+        run(monkeypatch, db, fail=SystemExit(1))
+    with pytest.raises(RuntimeError, match="failed"):
+        provenance.finalize(db)
+    gone = tmp_path / "study" / "typo.db"
+    gone.with_name("typo_provenance.yaml").write_text(db.with_name("posts_provenance.yaml").read_text(encoding="utf-8")
+                                                       .replace("status: failed", "status: running"), encoding="utf-8")
+    with pytest.raises(sqlite3.OperationalError):
+        provenance.finalize(gone)
+    assert not gone.exists()
