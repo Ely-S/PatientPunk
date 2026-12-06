@@ -100,6 +100,7 @@ def run_targeted_canonicalization(config: "PipelineConfig") -> dict[str, str]:
     filtered = [e for e in tagged if target in e.get("drugs_direct", []) or target in e.get("drugs_context", [])]
     config.path(CANONICALIZED_MENTIONS).write_text(json.dumps(filtered, indent=2))
     upsert_treatments(config.db_path, {target}, {target: [a for a in aliases if a != target]})
+    replace_mentions(config.db_path, filtered, target)
     log.info(f"Targeted canonicalize: {target!r} ← {len(aliases)} aliases | kept {len(filtered)}/{len(tagged)} entries")
     return canon_map
 
