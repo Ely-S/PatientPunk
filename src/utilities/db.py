@@ -126,7 +126,8 @@ def replace_mentions(db_path: Path, entries: list[dict], drug: str | None = None
         conn.executemany(f"DELETE FROM treatment_mentions WHERE post_id = ?{only}",
                          [(e["id"],) if drug is None else (e["id"], drug) for e in entries])
         stored = conn.executemany(
-            "INSERT OR IGNORE INTO treatment_mentions SELECT ?, id FROM treatment WHERE canonical_name = ?",
+            "INSERT OR IGNORE INTO treatment_mentions SELECT p.post_id, t.id FROM posts p, treatment t "
+            "WHERE p.post_id = ? AND t.canonical_name = ?",  # only posts in the database, as its reference needs
             [(e["id"], name) for e in entries for name in e.get("drugs_direct", []) if drug in (None, name)]).rowcount
     conn.close()
     return stored
