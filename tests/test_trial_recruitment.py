@@ -213,3 +213,5 @@ def test_only_a_contact_record_or_an_empty_file_is_taken_for_one(conn, tmp_path)
     new.write_bytes(b"")  # as the README's command creates it
     assert contacts.is_record(new)
     assert not contacts.is_record(tmp_path / "recruitment.db")  # the recruitment database, given by mistake
+    (tmp_path / "contacts.csv").write_text("time,username,status\n", encoding="utf-8")
+    assert not contacts.is_record(tmp_path / "contacts.csv")

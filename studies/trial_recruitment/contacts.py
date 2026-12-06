@@ -5,6 +5,7 @@ can post in several. Rows are only added: "messaged" when a recruiter has sent t
 when the person replies that they don't want it. It names people, so it stays with the recruitment
 databases, outside the repository.
 """
+import sqlite3
 import time
 from contextlib import closing
 from pathlib import Path
@@ -27,8 +28,11 @@ def is_record(path: Path) -> bool:
     or another given by mistake, which would gain a contacts table and show nobody as contacted."""
     if path.stat().st_size == 0:
         return True
-    with closing(open_db(path)) as conn:
-        return {name for (name,) in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")} == {"contacts"}
+    try:
+        with closing(open_db(path)) as conn:
+            return {name for (name,) in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")} == {"contacts"}
+    except sqlite3.DatabaseError:  # not a database at all, such as a CSV file
+        return False
 
 
 def statuses(path: Path) -> dict[str, tuple[str, int]]:

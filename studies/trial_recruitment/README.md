@@ -59,8 +59,10 @@ uv run python -c "import sqlite3, sys; sqlite3.connect(sys.argv[1]).close()" <da
 uv run --group ui streamlit run app.py -- --db <data>/trial_recruitment/pancreaticcancer/recruitment.db --contacts <data>/trial_recruitment/contacts.db
 ```
 
-The first command creates the contact record once; the page refuses a `--contacts` file that doesn't
-exist, so a mistyped path can't start an empty record and let someone who opted out be messaged.
+Give `<data>` as an absolute path here, since these run from `studies/trial_recruitment`. The first
+command creates the contact record once; the page refuses a `--contacts` file that doesn't exist or
+isn't a contact record, so a mistyped path can't start an empty record and let someone who opted out
+be messaged.
 
 Selecting a person opens their values with quotes and links, and a **Message** button. It opens
 Reddit's own message page addressed to them with the invitation filled in, which you read and send
