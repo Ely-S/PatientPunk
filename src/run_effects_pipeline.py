@@ -48,4 +48,7 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    main()
+    from utilities.provenance import recorded
+
+    with recorded("effects"):  # appends this command to the database's provenance YAML
+        main()

@@ -187,4 +187,7 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    from utilities.provenance import recorded
+
+    with recorded("treatments"):  # appends this command to the database's provenance YAML
+        main()
