@@ -19,5 +19,5 @@ def split(template: str) -> tuple[str, str]:
 
 def compose_link(username: str, subject: str, message: str) -> str:
     """Reddit's message page addressed to ``username``, with the subject and message filled in."""
-    return "https://www.reddit.com/message/compose/?" + urlencode(
-        {"to": username, "subject": subject, "message": message.replace("{username}", username)})
+    subject, message = (text.replace("{username}", username) for text in (subject, message))
+    return "https://www.reddit.com/message/compose/?" + urlencode({"to": username, "subject": subject, "message": message})

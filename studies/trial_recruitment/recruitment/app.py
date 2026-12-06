@@ -142,7 +142,8 @@ def show_person(person: Person, subject: str, message: str) -> None:
                f"{person.posts} post{'' if person.posts == 1 else 's'}, last active {person.last_active}.")
     if person.username:
         draft = invitation.PLACEHOLDER in subject + message
-        st.link_button(f"Message u/{person.username} on Reddit", invitation.compose_link(person.username, subject, message),
+        st.link_button(f"Message u/{person.username.replace('_', chr(92) + '_')} on Reddit",
+                       invitation.compose_link(person.username, subject, message),
                        icon=":material/mail:", disabled=draft)
         st.caption("Replace the placeholder invitation in the sidebar first." if draft else
                    "Opens Reddit's message page with this invitation filled in. Nothing is sent until you press Send there.")

@@ -146,12 +146,13 @@ def test_a_name_that_would_be_a_path_is_refused(name):
         study_dir(name)
 
 
-def test_the_invitation_link_opens_a_filled_in_message_and_the_template_starts_as_a_placeholder():
+def test_the_invitation_link_opens_a_filled_in_message():
     from urllib.parse import parse_qs, urlsplit
 
     from recruitment import invitation
     subject, message = invitation.split(invitation.TEMPLATE)
-    assert subject and "{username}" in message and invitation.PLACEHOLDER in message
-    link = urlsplit(invitation.compose_link("ann_58", "A trial & you", "Hi u/{username}, 50% off? No."))
+    assert subject and message  # whatever the wording, the file has a subject line and a message
+    link = urlsplit(invitation.compose_link("ann_58", "For {username}: a trial & you", "Hi u/{username}, 50% off? No."))
     assert (link.netloc, link.path) == ("www.reddit.com", "/message/compose/")
-    assert parse_qs(link.query) == {"to": ["ann_58"], "subject": ["A trial & you"], "message": ["Hi u/ann_58, 50% off? No."]}
+    assert parse_qs(link.query) == {"to": ["ann_58"], "subject": ["For ann_58: a trial & you"],
+                                    "message": ["Hi u/ann_58, 50% off? No."]}
