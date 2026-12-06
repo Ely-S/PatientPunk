@@ -55,14 +55,31 @@ The same search as a local web page, from `studies/trial_recruitment` so Streaml
 `.streamlit/config.toml`, which serves it to this computer only:
 
 ```
-uv run --group ui streamlit run app.py -- --db <data>/trial_recruitment/pancreaticcancer/recruitment.db
+uv run --group ui streamlit run app.py -- --db <data>/trial_recruitment/pancreaticcancer/recruitment.db --contacts <data>/trial_recruitment/contacts.db
 ```
+
+Selecting a person opens their values with quotes and links, and a **Message** button. It opens
+Reddit's own message page addressed to them with the invitation filled in, which you read and send
+yourself; nothing is sent from the page. The invitation is `invitation.txt`, editable for the session
+in the sidebar. The button stays off while the text still says PLACEHOLDER. Use the trial's approved
+wording, never mention what the person posted, keep the number of messages modest, and stop on any
+complaint: Reddit can treat repeated unsolicited messages as spam. A moderator-approved post or Reddit
+ads aimed at the community are the lower-risk routes.
+
+After sending, press **I sent it**; when someone replies that they'd rather not hear from us, press
+**They opted out**. Both add a row to the `--contacts` database (use one for every community, since a
+person can post in several), and the Message button stays off for anyone in it. The table's Contacted
+column shows who has been. Rows are only added; a mistaken one is removed with
+`sqlite3 contacts.db "DELETE FROM contacts WHERE rowid = (SELECT MAX(rowid) FROM contacts WHERE username = 'name')"`.
+The database names people, so it stays with the recruitment databases.
 
 ## Files
 
 - `search.py`: `load_people` (one person per author) and `search` (the criteria, the funnel, the matches).
 - `run_recruitment.py`: the command line.
 - `app.py` and `.streamlit/config.toml`: the page.
+- `invitation.txt` and `invitation.py`: the invitation and the link to Reddit's message page.
+- `contacts.py`: the record of who was messaged or opted out.
 - `tests/test_trial_recruitment.py`, at the repository root: the search on a small database in the main schema.
 
 ## Decisions

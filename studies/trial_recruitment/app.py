@@ -1,8 +1,10 @@
 """The trial-recruitment search as a local web page.
 
-    streamlit run app.py -- --db <data>/trial_recruitment/pancreaticcancer/recruitment.db   (from studies/trial_recruitment)
+    streamlit run app.py -- --db <data>/trial_recruitment/pancreaticcancer/recruitment.db \
+        --contacts <data>/trial_recruitment/contacts.db   (from studies/trial_recruitment)
 """
 import argparse
+import sqlite3
 import sys
 from collections import Counter
 from contextlib import closing
@@ -16,6 +18,8 @@ import streamlit as st
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+import contacts  # noqa: E402
+import invitation  # noqa: E402
 from search import SEVERITIES, SEXES, Criteria, Person, load_people, search  # noqa: E402
 from utilities.db import open_db  # noqa: E402
 
@@ -135,9 +139,22 @@ def criteria_form(people: list[Person]) -> Criteria:
         include_minor_authors=include_minor_authors)
 
 
-def people_table(people: list[Person]) -> pd.DataFrame:
+def day(seconds: int) -> str:
+    return datetime.fromtimestamp(seconds, UTC).strftime("%d %b %Y")
+
+
+def contact_note(person: Person, contacted: dict[str, tuple[str, int]]) -> str:
+    status, at = contacted.get((person.username or "").lower(), ("", 0))
+    return f"{status.capitalize()} {day(at)}" if status else ""
+
+
+def reddit_name(username: str) -> str:
+    return "u/" + username.replace("_", "\\_")  # an underscore pair would turn part of the name italic
+
+
+def people_table(people: list[Person], contacted: dict[str, tuple[str, int]]) -> pd.DataFrame:
     return pd.DataFrame([{
-        "Username": person.label, "Role": role_label(person),
+        "Username": person.label, "Contacted": contact_note(person, contacted), "Role": role_label(person),
         "Patient": "the author" if person.role == "patient" else person.relation or "", "Sex": person.sex or "",
         "Age": "" if person.age is None else f"{person.age:.0f}",
         "Lives in": ", ".join(filter(None, (person.city, person.location))),
@@ -146,15 +163,54 @@ def people_table(people: list[Person]) -> pd.DataFrame:
     } for person in people])
 
 
-def show_person(person: Person) -> None:
+def invitation_form() -> tuple[str, str]:
+    """(subject, message) for the Message button, from invitation.txt, editable here for this session."""
+    subject, message = invitation.split(invitation.TEMPLATE)
+    with st.sidebar.expander("Invitation message"):
+        st.caption("Sent by you, one person at a time, from Reddit's own message page. {username} becomes the "
+                   "person's username. Use the trial's approved wording, and never mention what they posted.")
+        return st.text_input("Subject", subject), st.text_area("Message", message, height=260)
+
+
+def save(contacts_path: Path, username: str, status: str) -> None:
+    try:
+        contacts.record(contacts_path, username, status)
+    except (sqlite3.Error, OSError) as error:
+        st.error(f"Nothing was recorded: {error}")
+        st.stop()
+    st.rerun()
+
+
+def show_person(person: Person, subject: str, message: str, contacts_path: Path,
+                contacted: dict[str, tuple[str, int]]) -> None:
     who = {"patient": " The patient is the author.",
            "carer": f" The patient is the author's {person.relation or 'relative'}."}.get(person.role, "")
-    if person.username:  # an underscore pair would turn part of the name italic
-        st.subheader(f"[u/{person.username.replace('_', chr(92) + '_')}](https://www.reddit.com/user/{person.username})")
+    if person.username:
+        st.subheader(f"[{reddit_name(person.username)}](https://www.reddit.com/user/{person.username})")
     else:
         st.subheader(f"Person {person.label}")
     st.caption(f"{role_label(person)}.{who} "
                f"{person.posts} post{'' if person.posts == 1 else 's'}, last posted {person.last_active}.")
+    if person.username:
+        status, at = contacted.get(person.username.lower(), (None, 0))
+        draft = invitation.PLACEHOLDER in subject + message
+        buttons = st.container(horizontal=True)
+        buttons.link_button(f"Message {reddit_name(person.username)} on Reddit",
+                            invitation.compose_link(person.username, subject, message),
+                            icon=":material/mail:", disabled=draft or status is not None)
+        if buttons.button("I sent it", icon=":material/done:", disabled=draft or status is not None,
+                          help="Record that you sent the invitation, so nobody sends it again."):
+            save(contacts_path, person.username, contacts.MESSAGED)
+        if buttons.button("They opted out", icon=":material/block:", disabled=status == contacts.OPTED_OUT,
+                          help="Record that they'd rather not hear from us. Nobody can message them again."):
+            save(contacts_path, person.username, contacts.OPTED_OUT)
+        st.caption({
+            contacts.OPTED_OUT: f"Opted out on {day(at)}. Don't contact them again.",
+            contacts.MESSAGED: f"Messaged on {day(at)}. If they reply that they'd rather not hear from us, "
+                               "press They opted out.",
+        }.get(status, "Replace the placeholder invitation in the sidebar first." if draft else
+              "Opens Reddit's message page with this invitation filled in. Nothing is sent until you press Send "
+              "there; then press I sent it."))
     def order(fact) -> int:  # as FIELD_LABELS lists the fields
         return list(FIELD_LABELS).index(fact.field) if fact.field in FIELD_LABELS else len(FIELD_LABELS)
 
@@ -176,15 +232,18 @@ def main() -> None:
         st.stop()
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--db", type=Path, help="a recruitment database the main pipeline built")
-    db_path = parser.parse_args().db
-    if db_path is None or not db_path.exists():
-        st.error(f"No database at {db_path}. Start the page with -- --db <path>, for a database built with the main "
-                 "pipeline: see the study's README.md.")
+    parser.add_argument("--contacts", type=Path, help="who was messaged or opted out; one for every community")
+    args = parser.parse_args()
+    db_path, contacts_path = args.db, args.contacts
+    if db_path is None or not db_path.exists() or contacts_path is None:
+        st.error(f"No database at {db_path}, or no --contacts. Start the page with -- --db <path> --contacts <path>, "
+                 "for a database built with the main pipeline: see the study's README.md.")
         st.stop()
     wal = db_path.with_name(f"{db_path.name}-wal")  # a run still writing changes this, not the database file
     people, summary = load_study(db_path, max(path.stat().st_mtime for path in (db_path, wal) if path.exists()))
     with closing(open_db(db_path)) as conn:
         result = search(conn, people, criteria_form(people))
+    subject, message = invitation_form()
 
     st.title("Trial recruitment search")
     st.caption(f"{db_path.parent.name}: {summary}.")
@@ -215,7 +274,12 @@ def main() -> None:
     if not result.people:
         st.caption("Nobody matches. Loosen a criterion, or include people whose details are unknown.")
         return
-    table = people_table(result.people)
+    try:
+        contacted = contacts.statuses(contacts_path)
+    except (sqlite3.Error, OSError) as error:  # unread, an opt-out could be messaged
+        st.error(str(error))
+        st.stop()
+    table = people_table(result.people, contacted)
     st.caption("Select a row to see the author's own words for each value.")
     chosen = st.dataframe(
         table, hide_index=True, width="stretch", on_select="rerun", selection_mode="single-row",
@@ -230,7 +294,7 @@ def main() -> None:
     right.download_button("Download quotes (JSON)", result.model_dump_json(indent=2), f"{db_path.parent.name}_matches.json",
                           "application/json")
     if chosen.selection.rows:
-        show_person(result.people[chosen.selection.rows[0]])
+        show_person(result.people[chosen.selection.rows[0]], subject, message, contacts_path, contacted)
 
 
 main()
