@@ -54,7 +54,8 @@ def run_pipeline(config: PipelineConfig, *, skip_extract: bool = False, skip_can
         all_drugs = {d for e in tagged for d in e.get("drugs_direct", []) + e.get("drugs_context", []) if d.strip()}
         count = upsert_treatments(config.db_path, all_drugs)
         log.info(f"{count} treatments in database (no aliases).")
-        log.info(f"{replace_mentions(config.db_path, tagged)} treatment mentions stored.")
+        if not config.drug:  # a --drug run's raw names aren't merged into its target, so its mentions are left as they are
+            log.info(f"{replace_mentions(config.db_path, tagged)} treatment mentions stored.")
 
     run_config = {
         "models": {"fast": MODEL_FAST, "strong": MODEL_STRONG},
