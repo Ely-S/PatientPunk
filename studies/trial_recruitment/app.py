@@ -143,8 +143,8 @@ def criteria_form(people: list[Person]) -> Criteria:
 
 
 def contact_note(person: Person, contacted: dict[str, tuple[str, int]]) -> str:
-    status, at = contacted.get((person.username or "").lower(), ("", 0))
-    return f"{status.capitalize()} {day(at)}" if status else ""
+    status, when = contacted.get((person.username or "").lower(), ("", 0))
+    return f"{status.capitalize()} {day(when)}" if status else ""
 
 
 def reddit_name(username: str) -> str:
@@ -191,7 +191,7 @@ def show_person(person: Person, subject: str, message: str, contacts_path: Path,
     st.caption(f"{role_label(person)}.{who} "
                f"{person.posts} post{'' if person.posts == 1 else 's'}, last posted {person.last_active}.")
     if person.username:
-        status, at = contacted.get(person.username.lower(), (None, 0))
+        status, when = contacted.get(person.username.lower(), (None, 0))
         draft = invitation.PLACEHOLDER in subject + message
         buttons = st.container(horizontal=True)
         buttons.link_button(f"Message {reddit_name(person.username)} on Reddit",
@@ -204,8 +204,8 @@ def show_person(person: Person, subject: str, message: str, contacts_path: Path,
                           help="Record that they'd rather not hear from us. Nobody can message them again."):
             save(contacts_path, person.username, contacts.OPTED_OUT)
         st.caption({
-            contacts.OPTED_OUT: f"Opted out on {day(at)}. Don't contact them again.",
-            contacts.MESSAGED: f"Messaged on {day(at)}. If they reply that they'd rather not hear from us, "
+            contacts.OPTED_OUT: f"Opted out on {day(when)}. Don't contact them again.",
+            contacts.MESSAGED: f"Messaged on {day(when)}. If they reply that they'd rather not hear from us, "
                                "press They opted out.",
         }.get(status, "Replace the placeholder invitation in the sidebar first." if draft else
               "Opens Reddit's message page with this invitation filled in. Nothing is sent until you press Send "

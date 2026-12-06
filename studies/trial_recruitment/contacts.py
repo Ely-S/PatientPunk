@@ -16,9 +16,9 @@ MESSAGED, OPTED_OUT = "messaged", "opted out"
 # Created when missing, as utilities.db creates report_doses.
 CONTACTS_DDL = """
 CREATE TABLE IF NOT EXISTS contacts (
-    username TEXT NOT NULL COLLATE NOCASE,  -- Reddit names ignore case
-    status   TEXT NOT NULL CHECK (status IN ('messaged', 'opted out')),
-    at       INTEGER NOT NULL               -- Unix time
+    username     TEXT NOT NULL COLLATE NOCASE,  -- Reddit names ignore case
+    status       TEXT NOT NULL CHECK (status IN ('messaged', 'opted out')),
+    contacted_at INTEGER NOT NULL           -- Unix time
 );
 """
 
@@ -40,8 +40,9 @@ def statuses(path: Path) -> dict[str, tuple[str, int]]:
     """{lower-case username: (status, time)}. An opt-out outranks any message, whatever the order."""
     with closing(open_db(path)) as conn:
         conn.executescript(CONTACTS_DDL)
-        rows = conn.execute("SELECT lower(username), status, at FROM contacts ORDER BY status = 'opted out', at")
-        return {name: (status, at) for name, status, at in rows}  # a later row wins, and opt-outs come last
+        rows = conn.execute("SELECT lower(username), status, contacted_at FROM contacts "
+                            "ORDER BY status = 'opted out', contacted_at")
+        return {name: (status, when) for name, status, when in rows}  # a later row wins, and opt-outs come last
 
 
 def record(path: Path, username: str, status: str) -> None:
@@ -49,4 +50,5 @@ def record(path: Path, username: str, status: str) -> None:
     with closing(open_db(path)) as conn:
         conn.executescript(CONTACTS_DDL)
         with conn:
-            conn.execute("INSERT INTO contacts (username, status, at) VALUES (?, ?, ?)", (username, status, int(time.time())))
+            conn.execute("INSERT INTO contacts (username, status, contacted_at) VALUES (?, ?, ?)",
+                         (username, status, int(time.time())))
