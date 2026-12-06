@@ -62,6 +62,21 @@ def test_thinking_only_reply_raises_instead_of_returning_empty():
         llm_call(client, "prompt")
 
 
+def test_a_pinned_run_does_not_replay_an_unpinned_reply(monkeypatch):
+    import utilities
+
+    def reply(text):
+        return _client(_msg(SimpleNamespace(type="text", text=text)))
+
+    monkeypatch.setattr(utilities, "LLM_PROVIDER", "openrouter")
+    assert llm_call(reply("unpinned"), "same prompt") == "unpinned"
+    monkeypatch.setattr(utilities, "LLM_PROVIDER_ORDER", ["together"])
+    assert llm_call(reply("pinned"), "same prompt") == "pinned"
+    assert llm_call(reply("other"), "same prompt") == "pinned"  # pinned runs still share their cache
+    monkeypatch.setattr(utilities, "LLM_PROVIDER_ORDER", [])
+    assert llm_call(reply("other"), "same prompt") == "unpinned"  # and unpinned keys are unchanged
+
+
 def test_empty_reply_is_not_cached(tmp_path):
     from patientpunk import llm_cache
 
