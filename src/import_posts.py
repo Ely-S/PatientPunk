@@ -144,7 +144,7 @@ def import_reddit_posts(conn: sqlite3.Connection, input_path: Path, subreddit: s
         inserted = conn.executemany(
             "INSERT INTO posts (post_id, title, parent_id, user_id, body_text, flair, post_date, scraped_at, metadata) "
             "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(post_id) DO NOTHING",
-            [(*row[:-1], json.dumps({"url": row.url}) if row.url else None) for row in posts],
+            [row._replace(url=json.dumps({"url": row.url}) if row.url else None) for row in posts],
         ).rowcount
         # Clean dangling parent_ids in SQL
         conn.execute(
