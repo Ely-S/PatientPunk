@@ -26,7 +26,6 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent))
 
 from import_posts import DELETED_USER_ID
-from pipeline.effects import _NON_ALNUM
 from patientpunk._utils import LLMContentFilteredError, LLMResponseError, clean_text, wrap_untrusted_text
 from patientpunk.conditions import canonical_condition
 from patientpunk.db import apply_schema, register_run
@@ -247,6 +246,9 @@ def _quoted(item: object) -> tuple[str, str] | None:
     return (value.lower(), item["evidence"].strip()) if value else None
 
 
+_NON_WORD = re.compile(r"[\W_]+")  # anything but a letter or digit, of any script
+
+
 def parse_patient_role(raw: str, text: str = "") -> list[tuple[str, str, str]]:
     """(field, value, evidence) claims from a reply; none when the post states no role. Only a
     carer's reply keeps the rest (a patient's own details are the demographics prompt's), with age,
@@ -270,10 +272,10 @@ def parse_patient_role(raw: str, text: str = "") -> list[tuple[str, str, str]]:
         if isinstance(result.get("conditions"), list):  # parse_conditions logs a carry-forward this step doesn't do
             # parse_conditions keeps one entry per canonical name, so a claim never repeats within a run.
             claims += [("condition", name, evidence) for name, _, _, evidence in parse_conditions(result, text)]
-    # Compared as the effects step compares its quotes: lower-case letters and digits only. A quote with
-    # none ("...") would be in every post, so it counts as missing.
-    post = _NON_ALNUM.sub("", text.lower())
-    if text and not all((words := _NON_ALNUM.sub("", quote.lower())) and words in post for _, _, quote in claims):
+    # Compared on letters and digits only, as the effects step compares its quotes, but in every script: an
+    # ASCII-only rule would empty a Cyrillic or Chinese quote. A quote with none ("...") counts as missing.
+    post = _NON_WORD.sub("", text.casefold())
+    if text and not all((words := _NON_WORD.sub("", quote.casefold())) and words in post for _, _, quote in claims):
         raise LLMParseError("A quote that isn't in the post")  # asked again: a reader checks it as the post's words
     return claims
 
