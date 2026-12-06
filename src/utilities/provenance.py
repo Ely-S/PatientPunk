@@ -12,6 +12,7 @@ import argparse
 import hashlib
 import os
 import platform
+import re
 import shlex
 import sqlite3
 import subprocess
@@ -64,7 +65,8 @@ def _yaml_path(db: Path) -> Path:
 def _new_record(db: Path, commit: str) -> dict:
     from utilities import LLM_PROVIDER, MODEL_FAST, MODEL_STRONG, git_is_dirty
 
-    repository = _git("remote", "get-url", "origin").removesuffix(".git")
+    remote = re.sub(r"^(?:ssh://)?git@([^:/]+)[:/]", r"https://\1/", _git("remote", "get-url", "origin").removesuffix(".git"))
+    repository = re.sub(r"(?<=://)[^@/]*@", "", remote)  # never the credentials a remote URL may embed
     return {
         "schema_version": 1, "record_kind": "database_provenance", "record_method": "contemporaneous",
         "database": {"filename": db.name, "purpose": TODO, "run_id": f"{db.stem}-{_now()[:10]}", "status": "running",
@@ -106,12 +108,19 @@ def _arg(arg: str) -> str:
     return named(Path(arg)) if ("/" in arg or "\\" in arg) and Path(arg).parent.exists() else arg
 
 
+def _changed_files() -> list[dict]:
+    """The tracked files that differ from the commit, with their SHA-256: the code the commit lacks."""
+    return [{"path": f"repo:{name}", "sha256": _sha256(ROOT / name) if (ROOT / name).exists() else "deleted"}
+            for name in _git("diff", "--name-only", "HEAD").splitlines()]
+
+
 def _database_arg() -> tuple[Path | None, bool]:
     """(the database this command writes, whether it is a dry run), read from sys.argv as argparse
-    reads it: "--db=x.db" and "--dry" count too. Arguments it can't read are left to main() to refuse."""
-    parser = argparse.ArgumentParser(add_help=False, exit_on_error=False)
+    reads it ("--db=x.db" counts too). Arguments it can't read are left to main() to refuse."""
+    # No abbreviations: "--output" is run_sentiment_pipeline's --output-dir, not --output-db.
+    parser = argparse.ArgumentParser(add_help=False, exit_on_error=False, allow_abbrev=False)
     parser.add_argument("--db", "--output-db", dest="db", type=Path)
-    parser.add_argument("--dry-run", action="store_true")
+    parser.add_argument("--dry-run", "-h", "--help", dest="dry_run", action="store_true")  # help writes nothing either
     try:
         known, _ = parser.parse_known_args(sys.argv[1:])
     except (argparse.ArgumentError, SystemExit):
@@ -137,7 +146,10 @@ def recorded(stage: str) -> Iterator[None]:
     command = {"stage": stage, "cwd": named(Path.cwd()), "command": shlex.join(["python", *map(_arg, sys.argv)]),
                "shell": Path(os.environ.get("SHELL") or os.environ.get("COMSPEC") or "unknown").name,
                "started_utc": _now(), "ended_utc": None, "exit_code": None, "commit": commit,
-               "working_tree": {True: "dirty", False: "clean"}.get(git_is_dirty(), "unknown"), "log": None}
+               "working_tree": {True: "dirty", False: "clean"}.get(git_is_dirty(), "unknown"),
+               "changed_files": _changed_files(), "log": None}
+    for dead in (c for c in record["commands"] if c["exit_code"] is None):  # killed before its outcome was written
+        dead["exit_code"] = "unknown: the process ended without recording one"
     record["commands"].append(command)
     record["database"]["status"] = "running"
     _save(db, record)

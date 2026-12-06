@@ -48,7 +48,7 @@ def test_each_run_appends_its_command_with_paths_from_named_roots(db, monkeypatc
     assert len(kept["code"]["commit_sha"]) == 40 and kept["database"]["purpose"].startswith("TODO")
 
 
-@pytest.mark.parametrize("argv", [["--db", "x.db", "--dry-run"], ["--db=x.db", "--dry"], ["--help"]])
+@pytest.mark.parametrize("argv", [["--db", "x.db", "--dry-run"], ["--db=x.db", "--dry-run"], ["--help"]])
 def test_a_dry_run_or_a_run_without_a_database_is_not_recorded(tmp_path, monkeypatch, argv):
     monkeypatch.chdir(tmp_path)
     monkeypatch.setattr(sys, "argv", ["src/run_sentiment_pipeline.py", *argv])
@@ -103,3 +103,29 @@ def test_finalize_refuses_a_failed_record_a_missing_record_and_a_missing_databas
     with pytest.raises(sqlite3.OperationalError):
         provenance.finalize(gone)
     assert not gone.exists()
+
+
+def test_an_abbreviated_option_or_help_isnt_taken_for_the_database(db, monkeypatch):
+    monkeypatch.setattr(sys, "argv", ["src/run_sentiment_pipeline.py", "--db", str(db), "--output", "outs"])
+    assert provenance._database_arg() == (db, False)  # --output is --output-dir there, not --output-db
+    monkeypatch.setattr(sys, "argv", ["src/run_dose_pipeline.py", "--db", str(db), "--help"])
+    assert provenance._database_arg() == (db, True)
+
+
+def test_a_killed_command_is_closed_by_the_next_and_the_record_can_still_be_finalized(db, monkeypatch):
+    run(monkeypatch, db)
+    kept = record(db)
+    kept["commands"][0].update(exit_code=None, ended_utc=None)  # the process died before writing its outcome
+    db.with_name("posts_provenance.yaml").write_text(yaml.safe_dump(kept, sort_keys=False), encoding="utf-8")
+    run(monkeypatch, db)
+    assert str(record(db)["commands"][0]["exit_code"]).startswith("unknown")
+    assert provenance.finalize(db)["sqlite_integrity_check"] == "ok"
+
+
+def test_the_repository_url_never_keeps_credentials(db, monkeypatch):
+    remote = {"remote": "https://x-access-token:SECRET@github.com/Ely-S/PatientPunk.git"}
+    git = provenance._git
+    monkeypatch.setattr(provenance, "_git", lambda *args: remote.get(args[0]) or git(*args))
+    run(monkeypatch, db)
+    assert record(db)["code"]["repository"] == "https://github.com/Ely-S/PatientPunk"
+    assert isinstance(record(db)["commands"][0]["changed_files"], list)
