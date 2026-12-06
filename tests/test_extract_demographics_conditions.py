@@ -771,12 +771,18 @@ def test_a_reply_without_a_quoted_role_of_the_authors_own_states_nothing(reply):
     assert demographics.parse_patient_role(json.dumps(reply)) == []
 
 
+def test_a_patient_comparing_themselves_with_the_readers_relative_is_kept():
+    reply = {"role": claim("patient", "I had the same diagnosis as your Dad")}
+    assert demographics.parse_patient_role(json.dumps(reply)) == [("role", "patient", "I had the same diagnosis as your Dad")]
+
+
 def test_a_quote_that_names_the_readers_relative_beside_the_authors_own_is_kept():
     reply = {"role": claim("carer", "My mom is close to your dad's age"), "relation": claim("mother", "My mom")}
     assert [name for name, *_ in demographics.parse_patient_role(json.dumps(reply))] == ["role", "relation"]
 
 
-@pytest.mark.parametrize("deceased", [claim("false", "we might lose him"), claim(True, "So sorry your husband passed")])
+@pytest.mark.parametrize("deceased", [claim("false", "we might lose him"), claim(True, "So sorry your husband passed"),
+                                      claim(True, "I am so sorry for your loss")])
 def test_a_death_only_feared_or_in_the_readers_family_is_left_out(deceased):
     claims = demographics.parse_patient_role(json.dumps(CARER_REPLY | {"deceased": deceased}))
     assert "deceased" not in [name for name, *_ in claims]
