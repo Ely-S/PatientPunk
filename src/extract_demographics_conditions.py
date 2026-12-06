@@ -291,6 +291,7 @@ def parse_patient_role(raw: str, text: str = "") -> list[tuple[str, str, str]]:
         claims += [(name, value, evidence) for name, (value, evidence) in stated.items()]
         # parse_conditions keeps one entry per canonical name, so a claim never repeats within a run.
         claims += [("condition", name, evidence) for name, _, _, evidence in parse_conditions(result, text) or []]
+        claims = claims[:1] + [c for c in claims[1:] if not _anothers(c[2], OWN)]  # "your mom is 70" isn't theirs
     if text and not all(_flat(quote) in _flat(text) for _, _, quote in claims):
         raise LLMParseError("A quote that isn't in the post")  # asked again: a reader checks it as the post's words
     return claims

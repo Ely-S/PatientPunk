@@ -771,6 +771,12 @@ def test_a_reply_without_a_quoted_role_of_the_authors_own_states_nothing(reply):
     assert demographics.parse_patient_role(json.dumps(reply)) == []
 
 
+def test_a_carers_details_that_describe_the_readers_relative_are_left_out():
+    reply = CARER_REPLY | {"deceased": None, "age": claim(70, "your dad is 70"),
+                           "conditions": [{"name": "diabetes", "evidence": "your Mom's diabetes"}]}
+    assert [name for name, *_ in demographics.parse_patient_role(json.dumps(reply))] == ["role", "relation", "sex"]
+
+
 def test_a_patient_comparing_themselves_with_the_readers_relative_is_kept():
     reply = {"role": claim("patient", "I had the same diagnosis as your Dad")}
     assert demographics.parse_patient_role(json.dumps(reply)) == [("role", "patient", "I had the same diagnosis as your Dad")]
