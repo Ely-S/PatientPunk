@@ -97,7 +97,8 @@ def criteria_form(people: list[Person]) -> Criteria:
         st.subheader("Posts")
         keywords = st.multiselect("Any of these phrases", [], accept_new_options=True,
                                   placeholder="Type a phrase, for example stage IV")
-        active = st.selectbox("Posted within", [None, 30, 90, 180],
+        # A year by default: the corpus also holds the older posts that start its comments' threads, some from 2016
+        active = st.selectbox("Posted within", [None, 30, 90, 180, 365], index=4,
                               format_func=lambda days: "Any time" if days is None else f"The last {days} days of the data")
 
         st.subheader("Include")
