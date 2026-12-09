@@ -46,10 +46,14 @@ def main() -> None:
     parser.add_argument("--state", default="")
     parser.add_argument("--city", default="")
     parser.add_argument("--condition", action="append", default=[], help="whole words of a condition's name; repeat for several")
-    parser.add_argument("--any-condition", action="store_true", help="one of the conditions is enough, instead of all")
+    parser.add_argument("--any-condition", action="store_true", help="one of the conditions is enough (OR), instead of all (AND)")
+    parser.add_argument("--exclude-condition", action="append", default=[],
+                        help="leave out anyone who has stated this condition; repeat for several")
     parser.add_argument("--severity", action="append", choices=SEVERITIES, help="when stated")
     parser.add_argument("--treatment", action="append", default=[], help="a canonical treatment name; repeat for several")
-    parser.add_argument("--all-treatments", action="store_true", help="need every treatment, instead of any")
+    parser.add_argument("--all-treatments", action="store_true", help="need every treatment (AND), instead of any (OR)")
+    parser.add_argument("--exclude-treatment", action="append", default=[],
+                        help="leave out anyone whose posts name this treatment; repeat for several")
     parser.add_argument("--reported-only", action="store_true", help="count only the author's own reported use")
     parser.add_argument("--keyword", action="append", default=[], help="a phrase in any of the person's posts; repeat for several")
     parser.add_argument("--active-within-days", type=int, help="counted back from the newest post in the database")
@@ -63,8 +67,9 @@ def main() -> None:
         criteria = Criteria(
             **({"roles": args.role} if args.role else {}), age_min=args.age_min, age_max=args.age_max,
             sexes=args.sex or [], country=args.country, state=args.state, city=args.city, conditions=args.condition,
-            any_condition=args.any_condition, severities=args.severity or [], treatments=args.treatment,
-            any_treatment=not args.all_treatments, reported_use_only=args.reported_only, keywords=args.keyword,
+            any_condition=args.any_condition, exclude_conditions=args.exclude_condition,
+            severities=args.severity or [], treatments=args.treatment, any_treatment=not args.all_treatments,
+            exclude_treatments=args.exclude_treatment, reported_use_only=args.reported_only, keywords=args.keyword,
             active_within_days=args.active_within_days, include_unknown=args.include_unknown,
             include_deceased=args.include_deceased, include_minor_authors=args.include_minor_authors)
     except ValidationError as error:

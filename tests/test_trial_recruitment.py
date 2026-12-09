@@ -102,6 +102,12 @@ def test_a_search_counts_who_is_left_after_each_criterion(conn):
     assert result.matched == 2 and result.breakdowns["Role"] == {"patient": 1, "carer": 1}
 
 
+def test_the_funnel_says_whether_terms_combine_with_and_or_or(conn):
+    criteria = Criteria(conditions=["cancer", "PDAC"], any_condition=True, exclude_treatments=["metformin", "aspirin"])
+    assert [label for label, _ in search(conn, load_people(conn), criteria).funnel[-2:]] == [
+        "Condition: cancer OR PDAC", "Treatment NOT: metformin OR aspirin"]
+
+
 def test_age_and_sex_are_the_patients_and_place_is_the_authors(conn):
     assert found(conn, age_min=60, age_max=70) == ["carer"]
     assert found(conn, sexes=["female"]) == ["patient"]
@@ -132,6 +138,9 @@ def test_conditions_match_whole_words_or_their_canonical_name_and_treatments_the
     assert found(conn, treatments=["gemcitabine", "folfirinox"], any_treatment=False) == []
     assert found(conn, treatments=["folfirinox"], reported_use_only=True) == []
     assert found(conn, treatments=["metformin"]) == []  # named only in the post about the carer's mother
+    assert found(conn, exclude_conditions=["PDAC"]) == []
+    assert found(conn, exclude_treatments=["Folfirinox"]) == ["patient"]
+    assert found(conn, exclude_treatments=["folfirinox"], reported_use_only=True) == ["patient"]  # named is enough
 
 
 def test_an_activity_window_counts_back_from_the_newest_post(conn):
@@ -162,7 +171,8 @@ def test_the_command_line_takes_every_criterion(conn, tmp_path, monkeypatch, cap
     assert [person["person_id"] for person in json.loads(out.read_text(encoding="utf-8"))["people"]] == ["carer"]
     assert "| Role: carer | 2 |" in capsys.readouterr().out  # the widow too
     for args in (["--treatment", "gemcitabine", "--treatment", "folfirinox", "--all-treatments"],
-                 ["--treatment", "folfirinox", "--reported-only"]):  # each finds nobody, as in the treatment test
+                 ["--treatment", "folfirinox", "--reported-only"],
+                 ["--exclude-condition", "pancreatic cancer"]):  # each finds nobody, as in the condition and treatment test
         run(*args, "--json", str(out))
         assert json.loads(out.read_text(encoding="utf-8"))["people"] == [], args
     with pytest.raises(SystemExit):

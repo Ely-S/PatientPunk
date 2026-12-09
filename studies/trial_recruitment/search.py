@@ -35,10 +35,12 @@ class Criteria(BaseModel):
     state: str = ""
     city: str = ""
     conditions: list[str] = []        # whole words of a name, or of its canonical name, as the pipeline's filter (#239)
-    any_condition: bool = False       # one of the conditions is enough, instead of all
+    any_condition: bool = False       # one of the conditions is enough (OR), instead of all (AND)
+    exclude_conditions: list[str] = []  # leave out anyone who has stated one of these, even as resolved
     severities: set[Literal[SEVERITIES]] = set()
     treatments: list[str] = []        # canonical treatment names, as stored (any case)
-    any_treatment: bool = True
+    any_treatment: bool = True        # one of the treatments is enough (OR), instead of all (AND)
+    exclude_treatments: list[str] = []  # leave out anyone whose posts name one of these
     reported_use_only: bool = False   # leave out treatments the person's posts only name
     keywords: list[str] = []          # any of these phrases, in any of the person's posts
     active_within_days: int | None = Field(None, ge=0)  # counted back from the newest post in the database
@@ -46,7 +48,7 @@ class Criteria(BaseModel):
     include_deceased: bool = False
     include_minor_authors: bool = False
 
-    @field_validator("conditions", "treatments", "keywords")
+    @field_validator("conditions", "exclude_conditions", "treatments", "exclude_treatments", "keywords")
     @classmethod
     def _no_blank_terms(cls, terms: list[str]) -> list[str]:
         return [term.strip() for term in terms if term.strip()]  # "" would match every post and name
@@ -225,11 +227,19 @@ def search(conn: sqlite3.Connection, people: list[Person], criteria: Criteria) -
         need = any if criteria.any_condition else all
         return need(any(condition_matches(name, term) for name in names) for term in criteria.conditions)
 
+    def has_excluded_condition(person: Person) -> bool:
+        names = [fact.value for fact in person.facts if fact.field == "condition"]
+        return any(condition_matches(name, term) for name in names for term in criteria.exclude_conditions)
+
     def has_treatments(person: Person) -> bool:
         names = {fact.value.casefold() for fact in person.facts if fact.field == "treatment"
                  and not (criteria.reported_use_only and fact.detail == "mentioned")}
         need = any if criteria.any_treatment else all
         return need(term.casefold() in names for term in criteria.treatments)
+
+    def has_excluded_treatment(person: Person) -> bool:  # named is enough, even with reported_use_only
+        names = {fact.value.casefold() for fact in person.facts if fact.field == "treatment"}
+        return any(term.casefold() in names for term in criteria.exclude_treatments)
 
     from utilities.db import post_text  # here, not at the top: utilities reads the LLM settings on import
 
@@ -246,6 +256,8 @@ def search(conn: sqlite3.Connection, people: list[Person], criteria: Criteria) -
                                     quote=text[max(0, start - 80):end + 80].strip()))
 
     places = ", ".join(filter(None, (criteria.city, criteria.state, criteria.country)))
+    conditions = (" OR " if criteria.any_condition else " AND ").join(criteria.conditions)
+    severity = f" (severity {' or '.join(sorted(criteria.severities))})" if criteria.severities else ""
     steps = [  # (whether the criterion is in use, its funnel label, the test a person must pass)
         (True, f"Role: {' or '.join(sorted(criteria.roles))}", lambda person: person.role in criteria.roles),
         (not criteria.include_deceased, "Patient not reported to have died", lambda person: not person.deceased),
@@ -257,9 +269,13 @@ def search(conn: sqlite3.Connection, people: list[Person], criteria: Criteria) -
         (criteria.sexes, f"Sex: {' or '.join(sorted(criteria.sexes))}",
          lambda person: known(person.sex, lambda sex: sex in criteria.sexes)),
         (country or state or criteria.city, f"Lives in {places}", in_place),
-        (criteria.conditions or criteria.severities,
-         f"Condition: {', '.join([*criteria.conditions, *sorted(criteria.severities)])}", has_conditions),
-        (criteria.treatments, f"Treatment tried: {', '.join(criteria.treatments)}", has_treatments),
+        (criteria.conditions or criteria.severities, f"Condition: {conditions or 'any'}{severity}", has_conditions),
+        (criteria.exclude_conditions, f"Condition NOT: {' OR '.join(criteria.exclude_conditions)}",
+         lambda person: not has_excluded_condition(person)),
+        (criteria.treatments, f"Treatment tried: {(' OR ' if criteria.any_treatment else ' AND ').join(criteria.treatments)}",
+         has_treatments),
+        (criteria.exclude_treatments, f"Treatment NOT: {' OR '.join(criteria.exclude_treatments)}",
+         lambda person: not has_excluded_treatment(person)),
         (criteria.keywords, f"Posts say: {', '.join(criteria.keywords)}", lambda person: person.person_id in found),
     ]
     funnel = [("All authors", len(people))]
