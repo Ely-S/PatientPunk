@@ -177,3 +177,41 @@ def test_the_command_line_takes_every_criterion(conn, tmp_path, monkeypatch, cap
         assert json.loads(out.read_text(encoding="utf-8"))["people"] == [], args
     with pytest.raises(SystemExit):
         run("--role", "doctor")
+
+
+def test_the_invitation_link_opens_a_filled_in_message():
+    from urllib.parse import parse_qs, urlsplit
+
+    import invitation
+    subject, message = invitation.split(invitation.template())
+    assert subject and message  # whatever the wording, the file has a subject line and a message
+    link = urlsplit(invitation.compose_link("ann_58", "For {username}: a trial & you", "Hi u/{username}, 50% off? No."))
+    assert (link.netloc, link.path) == ("www.reddit.com", "/message/compose/")
+    assert parse_qs(link.query) == {"to": ["ann_58"], "subject": ["For ann_58: a trial & you"],
+                                    "message": ["Hi u/ann_58, 50% off? No."]}
+
+
+def test_an_opt_out_outranks_a_message_and_names_ignore_case(tmp_path):
+    import sqlite3
+
+    import contacts
+    path = tmp_path / "contacts.db"
+    assert contacts.statuses(path) == {}
+    contacts.record(path, "Ann_58", contacts.OPTED_OUT)
+    contacts.record(path, "ann_58", contacts.MESSAGED)
+    contacts.record(path, "bob", contacts.MESSAGED)
+    assert {name: status for name, (status, _) in contacts.statuses(path).items()} == {
+        "ann_58": "opted out", "bob": "messaged"}
+    with pytest.raises(sqlite3.IntegrityError):
+        contacts.record(path, "cy", "maybe later")
+    assert contacts.is_record(path)
+
+
+def test_only_a_contact_record_or_an_empty_file_is_taken_for_one(conn, tmp_path):
+    import contacts
+    new = tmp_path / "new.db"
+    new.write_bytes(b"")  # as the README's command creates it
+    assert contacts.is_record(new)
+    assert not contacts.is_record(tmp_path / "recruitment.db")  # the recruitment database, given by mistake
+    (tmp_path / "contacts.csv").write_text("time,username,status\n", encoding="utf-8")
+    assert not contacts.is_record(tmp_path / "contacts.csv")
