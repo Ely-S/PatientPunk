@@ -44,7 +44,7 @@ import sqlite3
 import time
 from pathlib import Path
 
-from patientpunk.conditions import canonical_condition
+from patientpunk.conditions import condition_matches
 
 
 # ── Sentiment / signal encoding ────────────────────────────────────────────────
@@ -356,18 +356,16 @@ def query_treatment_outcomes(
         params.append(drug)
 
     if condition:
+        conn.create_function("condition_matches", 2, condition_matches, deterministic=True)
         where_clauses.append(
             "EXISTS ("
             "  SELECT 1 FROM condition_observations c"
-            "  WHERE c.user_id = tr.user_id"
-            "  AND (' ' || REPLACE(LOWER(c.condition_name), '-', ' ') || ' ' LIKE ?"
-            "    OR ' ' || REPLACE(LOWER(c.condition_name), '-', ' ') || ' ' LIKE ?)"
+            "  WHERE c.user_id = tr.user_id AND condition_matches(c.condition_name, ?)"
             ")"
         )
         # Whole words of the term as typed or of its canonical name: "LC" and "crash" find long covid and
         # pem (not "alcohol" or "pemphigus"), and "cramp" still finds "leg cramp".
-        params += [f"% {' '.join(term.casefold().replace('-', ' ').split())} %"
-                   for term in (condition, canonical_condition(condition))]
+        params.append(condition)
 
     if sex:
         where_clauses.append(

@@ -18,6 +18,7 @@ under `s3://patientpunk/scientific_validation/`).
 | &nbsp;&nbsp;└ Phoenix Rising corpus | `fda_letter/phoenix_rising/` | PR #41 |
 | Clustering study (long COVID / ME-CFS) | `clustering/` | PR #110 — corpus ready, no run yet |
 | NATURAL exploration — TrialScout (U of Toronto) | `natural_exploration/` | **not ready to merge** |
+| Trial-recruitment search | `trial_recruitment/` | #249, draft |
 
 ## Why these are nested
 

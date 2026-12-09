@@ -1,6 +1,7 @@
 """One name for each condition, shared by the extractor that stores conditions and the filter that queries them."""
 
 import re
+from functools import lru_cache
 
 # One name for the conditions most often written several ways, so conditions_latest keeps one row for
 # each. Other names are kept as the model wrote them, in lower case. The author's words stay in evidence.
@@ -43,3 +44,16 @@ def canonical_condition(name: str) -> str:
     plain = re.sub(r"\s+", " ", name.strip().casefold().replace("’", "'")).removesuffix(".")
     plain = _SINGULAR.get(plain, plain)
     return _CONDITIONS.get(plain, plain)
+
+
+def condition_words(text: str) -> str:
+    """A condition name or search term as space-padded lower-case words, hyphens as spaces, so a term
+    is found only as whole words: " lc " isn't in " alcohol ", and " cramp " is in " leg cramp "."""
+    return f" {' '.join(text.casefold().replace('-', ' ').split())} "
+
+
+@lru_cache(maxsize=1 << 16)  # SQL calls it per row, with the same few names and terms
+def condition_matches(name: str, term: str) -> bool:
+    """Whether a condition name holds a search term, as typed or as its canonical name, as whole words:
+    "LC" finds long covid (#239)."""
+    return any(condition_words(written) in condition_words(name) for written in (term, canonical_condition(term)))
