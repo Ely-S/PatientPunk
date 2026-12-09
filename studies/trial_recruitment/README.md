@@ -49,10 +49,20 @@ every match with each value's quote and link. `--help` lists every criterion. Co
 pipeline's condition filter does (#239): whole words of the name or of its canonical name, so "PDAC"
 finds pancreatic cancer. Treatments match their canonical name.
 
+### The page
+
+The same search as a local web page, from `studies/trial_recruitment` so Streamlit picks up
+`.streamlit/config.toml`, which serves it to this computer only:
+
+```
+uv run --group ui streamlit run app.py -- --db <data>/trial_recruitment/pancreaticcancer/recruitment.db
+```
+
 ## Files
 
 - `search.py`: `load_people` (one person per author) and `search` (the criteria, the funnel, the matches).
 - `run_recruitment.py`: the command line.
+- `app.py` and `.streamlit/config.toml`: the page.
 - `tests/test_trial_recruitment.py`, at the repository root: the search on a small database in the main schema.
 
 ## Decisions
@@ -81,7 +91,8 @@ finds pancreatic cancer. Treatments match their canonical name.
    (a `treatment_reports` row). `mentioned` means any post of theirs names the drug, advice to
    someone else included. A carer's treatments are always `mentioned`, because the treatment
    pipeline records only the author's own use, and leave out posts about another relative or
-   written as a patient. The search counts both as treatments tried; `--reported-only` keeps only reported use.
+   written as a patient. The search counts both as treatments tried; `--reported-only`, or a
+   switch on the page, keeps only reported use.
 
 6. **Authors are named; evidence is linked.** Each person carries their Reddit username (the
    `usernames` table). Each value keeps the quote it was read from and the link to that post or
@@ -113,6 +124,7 @@ finds pancreatic cancer. Treatments match their canonical name.
   thread). Download posts from earlier than comments to keep more of them.
 - The database and every download name real people next to what they wrote about their health.
   They stay out of the repository: the published copy is in the private bucket only, and any other
-  copy stays on the machine that built it.
+  copy stays on the machine that built it. The page is served to that machine only
+  (`.streamlit/config.toml`).
 - Whether and how to contact anyone (the community's rules, Reddit's terms, ethics review) is
   outside this code.

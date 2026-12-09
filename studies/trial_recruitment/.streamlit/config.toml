@@ -1,0 +1,3 @@
+# The recruitment page shows Reddit usernames beside health details: serve it to this computer only.
+[server]
+address = "localhost"
