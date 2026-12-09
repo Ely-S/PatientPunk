@@ -49,6 +49,23 @@ def common(people: list[Person], kind: str, top: int = 60) -> list[str]:
     return [name for name, _ in counts.most_common(top)]
 
 
+def terms_box(label: str, options: list[str], join: str, examples: tuple[str, str], explain: str) -> tuple[list[str], bool, list[str]]:
+    """The names a person must have, AND or OR between them, and the names that leave a person out.
+
+    Returns (names, whether one is enough, names to leave out). Call it inside a bordered container.
+    """
+    names = st.multiselect(label, options, accept_new_options=True, help=explain,
+                           placeholder=f"Pick or type, for example {examples[0]}")
+    join = st.segmented_control(f"{label}: AND or OR", ["AND", "OR"], default=join, label_visibility="collapsed",
+                                format_func={"AND": "AND: every one", "OR": "OR: at least one"}.get) or join
+    excluded = st.multiselect(f"NOT: leave out anyone with any of these {label.lower()}", options,
+                              accept_new_options=True, placeholder=f"Pick or type, for example {examples[1]}")
+    shown = [f" {join} ".join(names), "NOT " + " OR ".join(excluded) if excluded else ""]
+    if names or excluded:
+        st.caption("Matches: " + ", ".join(part for part in shown if part))
+    return names, join == "OR", excluded
+
+
 def bars(counts: dict[str, int], height_per_bar: int = 34) -> go.Figure:
     """Horizontal bars in one hue with the value at each tip, in the order given."""
     color = "#338ced" if st.context.theme.type == "dark" else "#257de0"
@@ -73,21 +90,21 @@ def criteria_form(people: list[Person]) -> Criteria:
         limit_age = st.toggle("Limit age")
         age_min, age_max = st.slider("Age", 0, 100, (50, 80), disabled=not limit_age)
         sexes = st.pills("Sex", SEXES, selection_mode="multi", format_func=str.capitalize)
-        conditions = st.multiselect("Conditions", common(people, "condition"), accept_new_options=True,
-                                    placeholder="Pick or type, for example PDAC",
-                                    help="Matches whole words of a condition's name, or of its canonical name, "
-                                         "as the pipeline's condition filter does.")
-        any_condition = st.segmented_control("Conditions needed", ["All", "Any"], default="All") == "Any"
-        severities = st.pills("Severity, when stated", SEVERITIES, selection_mode="multi",
-                              format_func=str.capitalize)
-        treatments = st.multiselect("Treatments tried", common(people, "treatment"), accept_new_options=True,
-                                    placeholder="Pick or type, for example folfirinox",
-                                    help="A treatment counts when one of the person's posts names it. "
-                                         "Turn on the switch below to count only the author's own reported use.")
-        any_treatment = st.segmented_control("Treatments needed", ["All", "Any"], default="Any") != "All"
-        reported_use_only = st.toggle("Only the author's own reported use",
-                                      help="Leave out treatments a person's posts only name. Carers write about "
-                                           "the patient's treatment, so theirs are always counted as named.")
+        with st.container(border=True):
+            conditions, any_condition, exclude_conditions = terms_box(
+                "Conditions", common(people, "condition"), "AND", ("PDAC", "diabetes"),
+                explain="Matches whole words of a condition's name, or of its canonical name, as the pipeline's "
+                     "condition filter does. NOT also leaves out conditions stated as resolved.")
+            severities = st.pills("Severity, when stated", SEVERITIES, selection_mode="multi",
+                                  format_func=str.capitalize)
+        with st.container(border=True):
+            treatments, any_treatment, exclude_treatments = terms_box(
+                "Treatments tried", common(people, "treatment"), "OR", ("folfirinox", "gemcitabine"),
+                explain="A treatment counts when one of the person's posts names it. Turn on the switch below to "
+                     "count only the author's own reported use; NOT always leaves out anyone whose posts name it.")
+            reported_use_only = st.toggle("Only the author's own reported use",
+                                          help="Leave out treatments a person's posts only name. Carers write about "
+                                               "the patient's treatment, so theirs are always counted as named.")
 
         st.subheader("Author's location")
         country = st.text_input("Country", placeholder="United States")
@@ -110,7 +127,8 @@ def criteria_form(people: list[Person]) -> Criteria:
     return Criteria(
         roles=roles, age_min=age_min if limit_age else None, age_max=age_max if limit_age else None, sexes=sexes,
         country=country, state=state, city=city, conditions=conditions, any_condition=any_condition,
-        severities=severities, treatments=treatments, any_treatment=any_treatment,
+        exclude_conditions=exclude_conditions, severities=severities, treatments=treatments,
+        any_treatment=any_treatment, exclude_treatments=exclude_treatments,
         reported_use_only=reported_use_only, keywords=keywords, active_within_days=active,
         include_unknown=include_unknown, include_deceased=include_deceased,
         include_minor_authors=include_minor_authors)
@@ -123,7 +141,7 @@ def people_table(people: list[Person]) -> pd.DataFrame:
         "Age": "" if person.age is None else f"{person.age:.0f}",
         "Lives in": ", ".join(filter(None, (person.city, person.location))),
         "Conditions": person.named("condition"), "Treatments tried": person.named("treatment"), "Posts": person.posts,
-        "Last active": person.last_active, "Newest post": person.url,
+        "Last posted": person.last_active, "Newest post": person.url,
     } for person in people])
 
 
@@ -135,7 +153,7 @@ def show_person(person: Person) -> None:
     else:
         st.subheader(f"Person {person.label}")
     st.caption(f"{role_label(person)}.{who} "
-               f"{person.posts} post{'' if person.posts == 1 else 's'}, last active {person.last_active}.")
+               f"{person.posts} post{'' if person.posts == 1 else 's'}, last posted {person.last_active}.")
     def order(fact) -> int:  # as FIELD_LABELS lists the fields
         return list(FIELD_LABELS).index(fact.field) if fact.field in FIELD_LABELS else len(FIELD_LABELS)
 
