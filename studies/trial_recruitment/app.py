@@ -69,10 +69,11 @@ def terms_box(label: str, options: list[str], join: str, examples: tuple[str, st
 def bars(counts: dict[str, int], height_per_bar: int = 34) -> go.Figure:
     """Horizontal bars in one hue with the value at each tip, in the order given."""
     color = "#338ced" if st.context.theme.type == "dark" else "#257de0"
-    figure = go.Figure(go.Bar(
-        x=list(counts.values()), y=list(counts), orientation="h", width=0.55,
+    labels = [label if len(label) <= 48 else f"{label[:47]}…" for label in counts]  # each step's start differs
+    figure = go.Figure(go.Bar(  # a long label is cut, and shown whole on hover
+        x=list(counts.values()), y=labels, customdata=list(counts), orientation="h", width=0.55,
         marker={"color": color, "cornerradius": 4}, text=[f"{count:,}" for count in counts.values()],
-        textposition="outside", cliponaxis=False, hovertemplate="%{y}: %{x:,} people<extra></extra>"))
+        textposition="outside", cliponaxis=False, hovertemplate="%{customdata}: %{x:,} people<extra></extra>"))
     figure.update_layout(
         height=height_per_bar * len(counts) + 24, margin={"l": 0, "r": 48, "t": 4, "b": 4}, showlegend=False,
         xaxis={"visible": False}, yaxis={"autorange": "reversed", "ticks": "", "automargin": True})
