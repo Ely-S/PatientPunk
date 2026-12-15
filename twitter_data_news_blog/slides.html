@@ -32,7 +32,7 @@ h1, h2 { font-family: var(--serif); font-weight: 700; letter-spacing: -.01em; }
 h1 { font-size: clamp(38px, 7vw, 92px); line-height: 1; margin: 0 0 .3em; }
 h2 { font-size: clamp(26px, 3.8vw, 46px); line-height: 1.08; margin: 0 0 .5em; }
 p, li { font-size: clamp(16px, 1.75vw, 21px); margin: .35em 0; }
-.kicker { text-transform: uppercase; letter-spacing: .14em; font-size: 13px; font-weight: 600; color: var(--muted); margin-bottom: 1em;
+.kicker { text-transform: uppercase; letter-spacing: .14em; font-size: clamp(15px, 1.5vw, 19px); font-weight: 600; color: var(--muted); margin-bottom: 1em;
   display: flex; align-items: center; gap: .7em; }
 .kicker::before { content: ""; width: 28px; height: 2px; background: var(--ink); }
 .muted { color: var(--muted); }
@@ -112,9 +112,6 @@ kbd { font: 12px var(--sans); border: 1px solid var(--rule); border-bottom-width
 .score .big { font-size: clamp(56px, 9vw, 120px); }
 
 /* takeaways */
-.todo { display: grid; grid-template-columns: repeat(5, 1fr); gap: 1vw; margin-top: .6em; }
-.todo .card { display: flex; flex-direction: column; gap: .5em; }
-.todo .card .n { color: var(--tw); }
 .closing { font-family: var(--serif); font-size: clamp(20px, 2.2vw, 28px); margin-top: 1.2em; }
 
 /* limits */
@@ -128,9 +125,6 @@ kbd { font: 12px var(--sans); border: 1px solid var(--rule); border-bottom-width
 .defs div { border-left: 3px solid var(--tw); padding-left: .8em; }
 .defs b { font-size: clamp(14px, 1.4vw, 17px); }
 .defs p { font-size: clamp(12px, 1.15vw, 14px); color: var(--muted); margin: .2em 0 0; }
-.grid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1.2vw; margin-top: .4em; }
-.grid3 .card b { display: block; font-family: var(--serif); font-size: clamp(26px, 3vw, 40px); line-height: 1.05; color: var(--rd); margin-bottom: .25em; }
-.grid3 .card p { font-size: clamp(13px, 1.3vw, 16px); color: var(--muted); margin: 0; }
 
 /* waffle */
 .waffle { display: grid; grid-template-columns: repeat(10, 1fr); gap: 5px; max-width: 340px; }
@@ -156,7 +150,7 @@ nav button:hover { border-color: var(--ink); }
 .bar { position: fixed; top: 0; left: 0; height: 4px; background: linear-gradient(90deg, var(--tw), var(--rd)); transition: width .4s ease; z-index: 5; }
 
 @media (max-width: 760px) {
-  .cols, .stats, .cards, .limits, .todo, .grid3, .lessons, .defs { grid-template-columns: 1fr; }
+  .cols, .stats, .cards, .limits, .lessons, .defs { grid-template-columns: 1fr; }
   .reuters-slide { justify-content: flex-start; }
   .tiles { grid-template-columns: repeat(3, 1fr); }
   .slide { padding: 5vh 16px 14vh; justify-content: flex-start; overflow-y: auto; }
@@ -200,13 +194,13 @@ nav button:hover { border-color: var(--ink); }
 <section class="slide">
   <div class="kicker">Why it matters</div>
   <h2>When a drug trends, is that patients<br>or the news?</h2>
-  <p class="muted">PatientPunk reads patient posts to learn which treatments people try and how those treatments work out. If news coverage drives the volume on a platform, then on that platform:</p>
+  <p class="muted">PatientPunk reads patient posts to learn which treatments people try and how they work out. If news drives a platform's volume, then on that platform:</p>
   <div class="cards">
     <div class="card f"><div class="n">01</div><p>Raw volume says little about how many patients use a drug.</p></div>
     <div class="card f"><div class="n">02</div><p>Trends in sentiment or uptake track the news calendar.</p></div>
     <div class="card f"><div class="n">03</div><p>Posts written during a spike come from a different crowd.</p></div>
   </div>
-  <p class="f" style="margin-top:1.2em">So we tested whether X really is more news-driven than Reddit.</p>
+  <p class="f" style="margin-top:1.2em">So we tested whether X is more news-driven than Reddit.</p>
 </section>
 
 <!-- 3 -->
@@ -219,12 +213,12 @@ nav button:hover { border-color: var(--ink); }
     <div class="stat rd"><b data-count="1.85" data-dec="2" data-suffix="M">0</b><span>posts and comments: the whole of r/covidlonghaulers</span></div>
   </div>
   <div class="defs f">
-    <div><b>Account-day</b><p>One account mentioning a drug on one day. We count these, not posts, so one busy account, thread or bot can't fake a surge.</p></div>
+    <div><b>Account-day</b><p>One account mentioning a drug on one day. Counting these, not posts, stops one busy account or bot faking a surge.</p></div>
     <div><b>Spike</b><p>A day with at least 3× the median of the 28 days around it, and too high to be chance (under 1 in 1,000).</p></div>
     <div><b>Step</b><p>A lasting change in a platform's level that doesn't fall back once the news fades.</p></div>
     <div><b>Volatility, √α</b><p>How far interest swings from day to day around its monthly level, after removing counting noise. √α = 0.3 means about ±30% on a typical day.</p></div>
   </div>
-  <p class="note f">The samples differ. Every X post had to name long COVID; Reddit posts didn't, because the whole subreddit is about it. We compare both platforms over the same 1,929 days, 1 August 2020 to 11 November 2025, and return to this sampling difference at the end.</p>
+  <p class="note f">Every X post had to name long COVID; Reddit posts didn't, because the whole subreddit is about it. Same 1,929 days on both platforms. More on the sampling at the end.</p>
 </section>
 
 <!-- 4 -->
@@ -254,11 +248,10 @@ nav button:hover { border-color: var(--ink); }
           <span class="muted" aria-hidden="true">→</span>
           <div><b class="big rd">2.0×</b><span class="muted">Week 3</span></div>
         </div>
-        <p>Mentions peaked at 2.3× in week 2. Most of the additional weekly participants were mentioning LDN in the subreddit for the first time.</p>
+        <p>Peaked at 2.3× in week 2. Most of the extra people were mentioning LDN there for the first time.</p>
       </div>
     </div>
   </div>
-  <p class="note">Reddit discussion was already rising before publication. Mentions alone can’t show whether the story prompted anyone to start taking LDN.</p>
 </section>
 
 <!-- 5 -->
@@ -280,7 +273,7 @@ nav button:hover { border-color: var(--ink); }
     <div><div class="chart" id="dumbbell"></div><div class="cap"><span class="tw">● X</span> &nbsp;<span class="rd">● Reddit</span> &nbsp;√α: day-to-day swings in attention after removing the monthly level and counting noise. Hover over a row for values.</div></div>
     <div>
       <p>Median ratio of day-to-day volatility (α), X to Reddit: <b class="big" style="font-size:1.6em">1.62</b> <span class="muted">(95% CI 1.20–2.62; 1.27 on the chart's √α scale)</span>.</p>
-      <p class="f">Both platforms agree on which drugs are news drugs (ρ = 0.61): <b>metformin, HBOT (hyperbaric oxygen) and Paxlovid</b>. Staples such as zinc, quercetin and antihistamines stay steady on both platforms.</p>
+      <p class="f">Both platforms agree on which drugs are news drugs (ρ = 0.61): <b>metformin, HBOT (hyperbaric oxygen) and Paxlovid</b>. Staples such as zinc, quercetin and antihistamines stay steady on both.</p>
       <p class="note f">Much of the gap comes from single headlines shared word for word by many accounts. Counting each headline once cuts the ratio to 1.28, with an interval that includes 1.</p>
     </div>
   </div>
@@ -296,7 +289,6 @@ nav button:hover { border-color: var(--ink); }
       <p>Every LDN and Paxlovid release lifted X <b class="tw" style="white-space:nowrap">3–10×</b> in its first week. Reddit rose only <b class="rd" style="white-space:nowrap">1.1–1.4×</b>, except after Reuters.</p>
       <p class="f">For Paxlovid, X reacted on the same scale to two <b>null trials</b> (9.1× and 4.3×) as to a positive study (8.6×). On Reddit, the following weeks <em>rose</em> after the positive news and <em>fell</em> after the null results.</p>
       <p class="f muted">X reacts to whether something is news. The patient community may react to what the news says.</p>
-      <p class="note">This is a hand-picked case series, not a random sample, and nine events can't separate a delayed response from coincidence.</p>
     </div>
   </div>
 </section>
@@ -307,12 +299,12 @@ nav button:hover { border-color: var(--ink); }
   <h2>Usually not</h2>
   <div class="cols">
     <div>
-      <p>How much busier Reddit was in the eight weeks after <b data-count="219">0</b> X spikes with enough data on each side, than after comparison dates:</p>
+      <p>Reddit in the eight weeks after <b data-count="219">0</b> X spikes, against the eight weeks after comparison dates:</p>
       <div class="chart" id="ci"></div>
     </div>
     <div>
-      <p class="f">The largest steps that did follow X spikes came with changes in <b>access or evidence</b>, such as the US authorisation of Paxlovid in December 2021, not with commentary.</p>
-      <p class="f">Reddit notices the stories that light up X, but only faintly: <b>1.3×</b> on the same day and back to about normal a week later.</p>
+      <p class="f">The steps that did follow X spikes came with changes in <b>access or evidence</b>, such as Paxlovid's US authorisation, not commentary.</p>
+      <p class="f">Reddit notices the stories that light up X, but faintly: <b>1.3×</b> on the day, normal a week later.</p>
     </div>
   </div>
 </section>
@@ -325,8 +317,8 @@ nav button:hover { border-color: var(--ink); }
     <div><div class="chart" id="comp"></div></div>
     <div>
       <p>On spike days, fewer X posts become treatment reports or describe the poster's own use.</p>
-      <p class="note f">The drop in treatment reports remains after removing flagged bot posts.</p>
-      <p class="f">On X, people who first post about a drug on a spike day are less likely to post about it again: <b class="big" style="font-size:1.6em">11%</b> versus 15% (odds ratio 0.64).</p>
+      <p class="note f">The drop holds without flagged bot posts.</p>
+      <p class="f">People whose first post about a drug falls on a spike day post about it again less often: <b class="big" style="font-size:1.6em">11%</b> versus 15% (odds ratio 0.64).</p>
     </div>
   </div>
 </section>
@@ -338,61 +330,55 @@ nav button:hover { border-color: var(--ink); }
   <div class="chart" id="roles"></div>
   <div class="cols" style="margin-top:1em; align-items:start">
     <ul>
-      <li class="f">Bots and marketers post less on spike days: 2.6% of posts, versus 4.7% on ordinary days nearby. Remove them and <b>220 of 225</b> spikes remain.</li>
-      <li class="f"><b>Headline relays</b>, one link shared by many ordinary accounts, swell the spikes: <b>18.8%</b> of posts on spike days versus 6.6% on ordinary days nearby.</li>
+      <li class="f">Bots and marketers post <em>less</em> on spike days (2.6% vs 4.7%). Remove them and <b>220 of 225</b> spikes remain.</li>
+      <li class="f"><b>Headline relays</b> do swell spikes: <b>18.8%</b> of spike-day posts, versus 6.6% normally.</li>
     </ul>
     <ul>
-      <li class="f"><b>141</b> of 2,186 ivermectin reports on X come from flagged posts, and all are positive: 105 vendor scripts, which the pipeline reads as testimonials, and 36 from accounts repeating themselves. These are flagged, not confirmed fakes.</li>
-      <li class="f">Removing them barely moves ivermectin's positive share (91.9% to 91.3%). For a drug with mixed reviews, the same campaign would matter much more.</li>
+      <li class="f"><b>141 of 2,186</b> ivermectin reports on X come from flagged posts, all positive: mostly vendor scripts the pipeline reads as testimonials.</li>
+      <li class="f">Removing them barely moves ivermectin’s positive share (91.9% to 91.3%). For a drug with mixed reviews, it would.</li>
     </ul>
   </div>
 </section>
 
 <!-- 11 -->
 <section class="slide">
-  <div class="kicker">Limits of the analysis</div>
-  <h2>What this can't tell you</h2>
-  <div class="limits">
-    <div class="f"><b>Platform or population?</b><p>Reddit is a support group; X is a public square. We can't separate a platform's design from who is in the room.</p></div>
-    <div class="f"><b>Observational data</b><p>This is not an experiment. News events were identified from word patterns and a hand-picked list, and we chose the peak phrases after reading the peaks.</p></div>
-    <div class="f"><b>Other causes</b><p>Reddit's LDN discussion was already rising in September 2022, so the Reuters story can't take credit for the whole step.</p></div>
-    <div class="f"><b>Fixed windows</b><p>Returns and steps are measured over fixed windows, such as eight weeks before and after. Other windows would shift the exact figures; we didn't tune them.</p></div>
+  <div class="kicker">Sampling issues with X data</div>
+  <h2>We caught the headlines and missed the patients</h2>
+  <div class="cols" style="grid-template-columns: 1fr 1.7fr">
+    <div>
+      <div class="waffle" id="waffle"></div>
+      <p class="cap" style="max-width:340px">Each square is 1% of the LDN posts from 70 X accounts. <span class="tw">Blue</span>: in our corpus. <span class="muted">Grey</span>: missed.</p>
+    </div>
+    <div>
+      <p><b>Every X query required a long COVID term.</b> Headlines say it. Patients talking about their dose usually don’t.</p>
+      <p class="f">From 70 known accounts, <b>79% of LDN posts</b> were missing from our corpus. In a separate screen, <b>60 of 152</b> patients posting about LDN had no post in it at all.</p>
+      <p class="f"><b>The X series is the long-COVID-framed conversation</b>: right for the news question, wrong for “what do patients on X say”.</p>
+      <p class="note f">Holding Reddit to the same rule widens X’s lead rather than closing it.</p>
+    </div>
   </div>
 </section>
 
 <!-- 12 -->
 <section class="slide">
-  <div class="kicker">Limitations of the data</div>
-  <h2>The raw material has gaps</h2>
-  <div class="grid3">
-    <div class="card f"><b>280 characters</b><p>The scrape stored only each post's 280-character preview, with no conversation or parent ids. Keyword matching ran on the preview, so long posts were missed: all 3 misses in an LDN test week were long posts.</p></div>
-    <div class="card f"><b>64 vs 51</b><p>LDN posts on Reuters day in the scrape and in X's complete count. The queries used different long COVID terms, and the count, run later, probably can't see deleted posts.</p></div>
-    <div class="card f"><b>6 of 102</b><p>posts we marked as organic turned out to be one-off promotion or spam. Real marketing on X could be up to three times what we flagged.</p></div>
-    <div class="card f"><b>One labeller</b><p>All 220 labels used to check the bot flags came from one AI model, with no independent human check. Treatment reports also come from language models.</p></div>
-    <div class="card f"><b>UTC days</b><p>A story that breaks in the US evening spans two UTC days, which spreads X spikes across neighbouring days and makes single-day ratios conservative.</p></div>
-    <div class="card f"><b>13 of 50</b><p>sampled X authors whose posts became LDN reports never said they had long COVID or any other condition, in their bio or their posts. Naming long COVID in a post doesn't make someone a patient: parents, clinicians and vaccine-injury accounts also pass the filter.</p></div>
+  <div class="kicker">Sampling issues with X data</div>
+  <h2>And what we caught was less often patients</h2>
+  <div class="stats" style="margin-top:1.2em">
+    <div class="stat tw f"><b style="font-size:clamp(26px,3vw,40px)">32% <span class="muted" style="font-size:.55em">vs</span> <span class="rd">66%</span></b><span>of LDN posts describe the poster’s or someone else’s use, on X and on Reddit (samples of 2,273 and 500 posts)</span></div>
+    <div class="stat tw f"><b style="font-size:clamp(26px,3vw,40px)">1,083 <span class="muted" style="font-size:.55em">vs</span> <span class="rd">12,040</span></b><span>positive, negative or mixed LDN reports across the whole scrape, from 554 X authors and 2,634 Reddit authors</span></div>
+    <div class="stat tw f"><b style="font-size:clamp(26px,3vw,40px)">13 of 50</b><span>sampled X authors whose posts became LDN reports never said they had long COVID or any other condition, in their bio or their posts</span></div>
   </div>
+  <p class="f">Naming long COVID in a post doesn’t make someone a patient. Parents, clinicians and vaccine-injury accounts pass the same filter.</p>
 </section>
 
 <!-- 13 -->
 <section class="slide">
-  <div class="kicker">Sampling issues</div>
-  <h2>The two samples were drawn differently</h2>
-  <div class="cols">
-    <div>
-      <div class="waffle" id="waffle"></div>
-      <p class="cap" style="max-width:340px">Each square is 1% of the LDN posts from 70 X accounts. <span class="tw">Blue</span>: posts already in our corpus. <span class="muted">Grey (79%)</span>: posts our corpus missed, almost all because they don't name long COVID.</p>
-    </div>
-    <div>
-      <p><b>Every X post had to name a drug and long COVID.</b> Reddit posts only had to name the drug, because the whole subreddit is about long COVID.</p>
-      <p class="f">Headlines name the condition; patients discussing their dose, side effects or crashes often don't. So the X corpus over-represents headlines and under-represents everyday treatment talk.</p>
-      <p class="note f">The 70 accounts were hand-picked, so 79% shows the direction of the gap, not its size. This bias probably raises X's measured volatility, but it doesn't explain the gap: requiring Reddit posts to name long COVID too widens X's lead.</p>
-    </div>
-  </div>
-  <div class="stats f" style="margin-top:1.2em">
-    <div class="stat tw"><b style="font-size:clamp(26px,3vw,40px)">32% <span class="muted" style="font-size:.55em">vs</span> <span class="rd">66%</span></b><span>of LDN posts describe the poster's or someone else's use, on X and on Reddit (samples of 2,273 and 500 posts)</span></div>
-    <div class="stat tw"><b style="font-size:clamp(26px,3vw,40px)">1,083 <span class="muted" style="font-size:.55em">vs</span> <span class="rd">12,040</span></b><span>positive, negative or mixed LDN reports across the whole scrape, from 554 X authors and 2,634 Reddit authors</span></div>
-    <div class="stat tw"><b style="font-size:clamp(26px,3vw,40px)">60 of 152</b><span>patients posting about LDN in an X sample had no post in our corpus. Patients who name long COVID only in their bio can't be found at all, because our API tier can't search bios.</span></div>
+  <div class="kicker">Limits of the analysis</div>
+  <h2>What this can't tell you</h2>
+  <div class="limits">
+    <div class="f"><b>Platform or population?</b><p>Reddit is a support group; X is a public square. We can't separate a platform's design from who is in the room.</p></div>
+    <div class="f"><b>Observational data</b><p>News events come from word patterns and a hand-picked list; peak phrases were chosen after reading the peaks.</p></div>
+    <div class="f"><b>Other causes</b><p>Reddit's LDN discussion was already rising when Reuters published, so the story can't take credit for the whole step.</p></div>
+    <div class="f"><b>Fixed windows</b><p>Returns and steps use fixed windows, such as eight weeks either side. Other windows would shift the figures; we didn't tune them.</p></div>
   </div>
 </section>
 
@@ -401,28 +387,27 @@ nav button:hover { border-color: var(--ink); }
   <div class="kicker">Lessons for future scrapes</div>
   <h2>What we would do differently next time</h2>
   <div class="lessons">
-    <div class="lesson f"><span class="n">1</span><b>Store and search the full post.</b><p>Request <code>note_tweet</code>, keep its text, and run keyword matching on the full body. Keep conversation and parent ids so replies can be read in context.</p></div>
-    <div class="lesson f"><span class="n">2</span><b>Search by author, not just by keyword.</b><p>Find posts that name the drug and the condition, then pull each author's posts about the drug: 4.8× as many posts for 70 authors. Pool authors across every drug to reach those who never name both together.</p></div>
-    <div class="lesson f"><span class="n">3</span><b>Pull author profiles and label the condition.</b><p>Add <code>expansions=author_id</code> with user fields, then flag bios that mention long COVID, ME/CFS or POTS. User fields also give each account's creation date, one of our few bot signals.</p></div>
-    <div class="lesson f"><span class="n">4</span><b>Widen the term lists.</b><p>Add brand names, abbreviations, misspellings and non-English forms, plus more long COVID and ME/CFS terms. Add one query without the condition term, so news about acute COVID isn't lost.</p></div>
-    <div class="lesson f"><span class="n">5</span><b>Pair every scrape with a complete count.</b><p>X's daily counts have no gaps. Run them at the same time and with the same terms as the scrape, before posts are deleted, and match the query rules across platforms.</p></div>
-    <div class="lesson f"><span class="n">6</span><b>Fix the rules first, and check the labels.</b><p>Write down which news releases qualify before looking. Have a person check a sample of every model's labels, and save the script behind every number.</p></div>
+    <div class="lesson f"><span class="n">1</span><b>Store and search the full post.</b><p>Request <code>note_tweet</code>, match keywords on the full text, and keep conversation ids so replies can be read in context.</p></div>
+    <div class="lesson f"><span class="n">2</span><b>Search by author, not just by keyword.</b><p>Find authors who name the drug and the condition once, then pull all their posts about the drug: 4.8× as many posts for 70 authors.</p></div>
+    <div class="lesson f"><span class="n">3</span><b>Pull author profiles and label the condition.</b><p>Request user fields, flag bios naming long COVID, ME/CFS or POTS, and keep the account creation date as a bot signal.</p></div>
+    <div class="lesson f"><span class="n">4</span><b>Widen the term lists.</b><p>Add brand names, abbreviations, misspellings and non-English forms, and one query without the condition term so acute-COVID news isn't lost.</p></div>
+    <div class="lesson f"><span class="n">5</span><b>Pair every scrape with a complete count.</b><p>X's daily counts have no gaps. Run them with the same terms, at the same time as the scrape, and match the query rules across platforms.</p></div>
+    <div class="lesson f"><span class="n">6</span><b>Fix the rules first, and check the labels.</b><p>Write down which releases qualify before looking, have a person check a sample of every model's labels, and save the script behind every number.</p></div>
   </div>
   <p class="note f">Budget before pulling timelines: X charges $0.005 per post read and $0.10 per counts request.</p>
 </section>
 
 <!-- 15 -->
 <section class="slide">
-  <div class="kicker">For anyone mining X for patient reports</div>
-  <h2>What to do</h2>
-  <div class="todo">
-    <div class="card f"><div class="n">1</div><p>Flag spike windows and check every estimate with and without them.</p></div>
-    <div class="card f"><div class="n">2</div><p>Count distinct accounts and texts, not posts. Remove vendor scripts before quoting sentiment.</p></div>
-    <div class="card f"><div class="n">3</div><p>Use X to see which <em>direction</em> interest in a drug is heading, not how widely it is used.</p></div>
-    <div class="card f"><div class="n">4</div><p>On Reddit, look for lasting steps, then split them into first-time and returning posters.</p></div>
-    <div class="card f"><div class="n">5</div><p>Expect politicised drugs (ivermectin, hydroxychloroquine, IVIG) to be noisy on every platform.</p></div>
+  <div class="kicker">Back to the question</div>
+  <h2>So: patients or the news?</h2>
+  <div class="cards">
+    <div class="card f"><div class="n">01</div><p><b>Raw volume says little about use.</b> On X, yes. Daily LDN discussion on Reddit nearly tripled from 2022 to 2025; on X it stayed at three or four posts a day outside spikes. X gets the direction right, not the level.</p></div>
+    <div class="card f"><div class="n">02</div><p><b>Trends track the news calendar.</b> On X, yes, for 18 of 24 drugs, and null trials move it as much as positive ones. On Reddit, rarely. When news does land there, it is a step, not a spike.</p></div>
+    <div class="card f"><div class="n">03</div><p><b>Spike posts come from a different crowd.</b> Yes. Spike-day posts yield about 40% fewer treatment reports and half as many first-person accounts, and the newcomers mostly don’t return.</p></div>
   </div>
   <p class="f closing">In short: X spikes with the news and fades. When news does reach patients, which is rare, it shows up on Reddit as a smaller, slower step that can last.</p>
+  <p class="note f">So we read X for direction and Reddit for the patient record, and check any X estimate with and without its spike windows.</p>
 </section>
 
 </div>
