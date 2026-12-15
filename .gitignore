@@ -66,3 +66,6 @@ outputs/
 # Kept in gitignored data/ + S3 and distributed to coders privately; never tracked.
 studies/rct_validation/irr_pilot/ai_labels.csv
 studies/rct_validation/irr_pilot/coding_input.csv
+
+# PDF exports of the Spikes and Steps deck and article
+twitter_data_news_blog/export/

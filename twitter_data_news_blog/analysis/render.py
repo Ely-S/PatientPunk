@@ -170,6 +170,8 @@ th { text-align:left; font-weight:600; color:var(--muted); border-bottom:1.5px s
 .tw { color: var(--tw); font-weight:600; } .rd { color: var(--rd); font-weight:600; }
 hr { border:0; border-top:1px solid var(--rule); margin:2.5em 0; }
 @media (max-width: 600px) { body { font-size:16px; } h1 { font-size:1.6rem; } figure.chart { margin-left:0; margin-right:0; } }
+@media print { @page { margin: 18mm 16mm; } body { font-size: 11.5pt; background: #fff; } main { max-width: none; padding: 0; }
+  figure.chart, .tablewrap, blockquote, table { break-inside: avoid; } h2, h3 { break-after: avoid; } figure.chart { margin-left:0; margin-right:0; } a { color: inherit; text-decoration: none; } }
 """
 
 

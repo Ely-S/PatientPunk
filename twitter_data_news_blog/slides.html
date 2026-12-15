@@ -174,6 +174,26 @@ nav button:hover { border-color: var(--ink); }
   .slide, .f, .tile { transition: none; }
   .slide.on .draw, .slide.on .pop { animation-duration: .01s; animation-delay: 0s !important; }
 }
+
+/* print / PDF export: one slide per 16:9 page, everything revealed */
+@media print {
+  @page { size: 1440px 900px; margin: 0; }
+  html, body { height: auto; background: var(--bg); }
+  .deck { height: auto; overflow: visible; }
+  .slide { position: relative; inset: auto; width: 1440px; height: 900px; max-width: none; margin: 0; padding: 54px 100px 90px;
+    opacity: 1 !important; visibility: visible !important; transform: none !important; transition: none; overflow: hidden;
+    break-after: page; page-break-after: always; }
+  .slide:last-child { break-after: auto; page-break-after: auto; }
+  .reuters-slide { overflow: hidden; justify-content: center; }
+  .f { opacity: 1 !important; transform: none !important; transition: none; }
+  .draw, .slide.on .draw { animation: none !important; stroke-dashoffset: 0 !important; }
+  .pop, .slide.on .pop { animation: none !important; opacity: 1 !important; transform: none !important; }
+  .waffle i { opacity: 1 !important; transform: none !important; transition: none; }
+  .waffle i.out { opacity: .55 !important; }
+  .tile { transition: none; }
+  .hero { inset: 160px 0 80px 0; }
+  .hint, .bar, nav, .screen-only { display: none !important; }
+}
 </style>
 </head>
 <body>
@@ -270,7 +290,7 @@ nav button:hover { border-color: var(--ink); }
   <div class="kicker">Main result</div>
   <h2>X is more volatile for 18 of 24 drugs</h2>
   <div class="cols">
-    <div><div class="chart" id="dumbbell"></div><div class="cap"><span class="tw">● X</span> &nbsp;<span class="rd">● Reddit</span> &nbsp;√α: day-to-day swings in attention after removing the monthly level and counting noise. Hover over a row for values.</div></div>
+    <div><div class="chart" id="dumbbell"></div><div class="cap"><span class="tw">● X</span> &nbsp;<span class="rd">● Reddit</span> &nbsp;√α: day-to-day swings in attention after removing the monthly level and counting noise.<span class="screen-only"> Hover over a row for values.</span></div></div>
     <div>
       <p>Median ratio of day-to-day volatility (α), X to Reddit: <b class="big" style="font-size:1.6em">1.62</b> <span class="muted">(95% CI 1.20–2.62; 1.27 on the chart's √α scale)</span>.</p>
       <p class="f">Both platforms agree on which drugs are news drugs (ρ = 0.61): <b>metformin, HBOT (hyperbaric oxygen) and Paxlovid</b>. Staples such as zinc, quercetin and antihistamines stay steady on both.</p>
@@ -644,6 +664,20 @@ document.addEventListener("touchend", e => {
   if (Math.abs(dx) > 50) (dx < 0 ? next : prev)(); x0 = null;
 });
 show(Math.min(Math.max((parseInt(location.hash.slice(1)) || 1) - 1, 0), slides.length - 1));
+
+/* print / PDF export: reveal every fragment and set every count to its final value */
+function enterPrint() {
+  slides.forEach(s => {
+    s.classList.add("on"); s.classList.remove("past");
+    frags(s).forEach(f => { f.classList.add("shown"); if (f.dataset.flip) document.getElementById(f.dataset.flip).classList.add("flip"); });
+    s.querySelectorAll("[data-count]").forEach(e => {
+      const dec = +(e.dataset.dec || 0);
+      e.textContent = (+e.dataset.count).toLocaleString(undefined, { minimumFractionDigits: dec, maximumFractionDigits: dec }) + (e.dataset.suffix || "");
+    });
+  });
+}
+window.addEventListener("beforeprint", enterPrint);
+if (new URLSearchParams(location.search).has("print")) enterPrint();
 </script>
 </body>
 </html>
