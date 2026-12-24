@@ -40,6 +40,18 @@ def _wrap(items: tuple[str, ...] | list[str], width: int = 92) -> str:
     return "\n".join(lines)
 
 
+def domain_name(domain: str) -> str:
+    """The name in a domain line, which may carry a note for the model: "name | what belongs here"."""
+    return domain.split("|", 1)[0].strip()
+
+
+def _domain_list(domains: tuple[str, ...] | list[str]) -> str:
+    if not any("|" in d for d in domains):
+        return _wrap(tuple(domains))
+    notes = [(domain_name(d), d.partition("|")[2].strip()) for d in domains]
+    return "\n".join(f'- "{name}"' + (f": {note}" if note else "") for name, note in notes)
+
+
 def effects_system_prompt(
     name: str,
     aliases: list[str] | None = None,
@@ -58,9 +70,9 @@ def effects_system_prompt(
             f"they are different compounds, and their effects get \"other compound\", never \"{name}\".\n"
         )
     example = (
-        '[{"item_id": 0, "effects": [{"domain": "energy or motivation", "symptom": "energy",\n'
-        f'"direction": "improved", "severity": null, "attribution": "{name}", "quote": "50mg gave me clean energy all\n'
-        'day", "dose": 1}]}]'
+        '[{"item_id": 0, "effects": [{"domain": "overall", "symptom": "did nothing",\n'  # the one domain every list has
+        f'"direction": "no_change", "after_stopping": false, "severity": null, "attribution": "{name}",\n'
+        '"quote": "50mg did nothing for me", "dose": 1}]}]'
     )
     return f"""You extract what Reddit authors say {name} did for them. Each input item is one
 report. "replying_to" is the post the author is answering; it is context only, for
@@ -76,7 +88,7 @@ Return ONLY a JSON array with exactly one object per input item, in input order,
 {example}
 
 Domains (use exactly one of these strings per effect):
-{_wrap(tuple(domains))}
+{_domain_list(domains)}
 
 Rules:
 
@@ -92,8 +104,12 @@ Rules:
    Use domain "overall" for a verdict that names no symptom ("did nothing for me").
 3. "direction" is what the compound did while the author was taking it: "improved",
    "worsened", "no_change" (the author says it did nothing for that symptom), or "mixed".
-   Side effects are effects with direction "worsened". Getting worse after stopping it
-   means "improved".
+   Side effects are effects with direction "worsened".
+   "after_stopping" is true only when the author says something got worse after they
+   stopped taking {name}; its direction is "worsened". It is not evidence that {name}
+   had helped, so add an "improved" effect only if the author also says it helped while
+   they took it. A side effect that went away after stopping is "worsened" with
+   "after_stopping" false: it happened while they took it.
    "severity" is mild, moderate, severe, life_threatening, or null. Set it only for
    an adverse effect whose intensity the author explicitly states; otherwise use null.
    Never infer severity from the symptom, dose, sentiment, or stopping treatment.
