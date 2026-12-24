@@ -25,6 +25,7 @@ Usage:
 
 import argparse
 import hashlib
+import hmac
 import json
 import sqlite3
 import sys
@@ -35,17 +36,40 @@ from pathlib import Path
 DELETED = {"[deleted]", "[removed]", "", None}
 
 
-def hash_username(username: str) -> str:
-    return hashlib.sha256(username.encode()).hexdigest()
+MIN_HASH_KEY_CHARS = 32
 
 
-def author_hash(author) -> str | None:
+def load_hash_key(path: Path) -> bytes:
+    """The key for hash_username, from a text file. Raises ValueError when it is missing, empty or short,
+    so a run that asked for a key never falls back to the plain hash."""
+    try:
+        key = Path(path).expanduser().read_text(encoding="utf-8").strip()
+    except (OSError, UnicodeDecodeError) as e:
+        raise ValueError(f"cannot read the hash key file {path}: {type(e).__name__}") from None
+    if len(key) < MIN_HASH_KEY_CHARS:
+        raise ValueError(f"the hash key in {path} is empty or shorter than {MIN_HASH_KEY_CHARS} characters")
+    return key.encode()
+
+
+def hash_username(username: str, key: bytes | None = None) -> str:
+    """HMAC-SHA-256 of the username with ``key``; plain SHA-256 without one, as existing databases use.
+
+    Anyone can hash a known username without a key and find that person, so new corpora should use one.
+    """
+    if key is None:
+        return hashlib.sha256(username.encode()).hexdigest()
+    if not key:
+        raise ValueError("the hash key is empty")
+    return hmac.new(key, username.encode(), hashlib.sha256).hexdigest()
+
+
+def author_hash(author, key: bytes | None = None) -> str | None:
     """Hash a username, or None for deleted/absent authors.
 
     Never returns the raw name: it reaches records.csv otherwise, and every
     downstream artifact joins on the hash.
     """
-    return None if author in DELETED else hash_username(author)
+    return None if author in DELETED else hash_username(author, key)
 
 
 def utc_iso(ts) -> str:
