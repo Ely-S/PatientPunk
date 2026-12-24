@@ -93,7 +93,8 @@ CREATE TABLE treatment_reports (
     drug_id         INTEGER NOT NULL REFERENCES treatment(id),
     sentiment       TEXT NOT NULL,
     signal_strength TEXT NOT NULL,
-    side_effects    TEXT              -- JSON array of {effect, severity} objects, or NULL if none
+    side_effects    TEXT,             -- JSON array of {effect, severity} objects, or NULL if none
+    negative_reason TEXT CHECK (negative_reason IN ('harm', 'no_effect', 'unclear'))  -- for a negative report; NULL otherwise, and for reports from before this column
 );
 
 CREATE INDEX idx_tr_post ON treatment_reports(post_id);

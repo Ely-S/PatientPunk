@@ -144,13 +144,14 @@ def classify_batch(
     msg += (
         f'Return ONLY a JSON array of {len(items)} objects, each with '
         f'"sentiment" (positive/negative/mixed/neutral), '
+        f'"negative_reason" (harm/no_effect/unclear, or null unless negative), '
         f'"signal" (strong/moderate/weak/n/a), '
         f'"personal_use" (boolean), '
         f'and "side_effects" (array of objects with "effect" and '
         f'"severity", or []).'
     )
 
-    raw = _retry_empty_response(lambda: llm_call(client, msg, model=MODEL_STRONG, system=prompts[drug], max_tokens=80 * len(items)),
+    raw = _retry_empty_response(lambda: llm_call(client, msg, model=MODEL_STRONG, system=prompts[drug], max_tokens=90 * len(items)),
                                 f"classification batch of {len(items)} for {drug}")
     results = parse_json_array(raw)  # raises LLMParseError on bad JSON
     if len(results) != len(items):
@@ -167,11 +168,12 @@ def _classify_one(
         msg = format_entry(entry, id_to_text, max_upstream_chars) + (
             '\n\nRespond ONLY with JSON: '
             '{"sentiment":"positive/negative/mixed/neutral",'
+            '"negative_reason":"harm/no_effect/unclear, or null unless negative",'
             '"signal":"strong/moderate/weak/n/a",'
             '"personal_use":true,'
             '"side_effects":[{"effect":"...","severity":null}]}'
         )
-        raw = _retry_empty_response(lambda: llm_call(client, msg, model=MODEL_STRONG, system=prompts[drug], max_tokens=100),
+        raw = _retry_empty_response(lambda: llm_call(client, msg, model=MODEL_STRONG, system=prompts[drug], max_tokens=110),
                                     f"classification item {entry['id']}:{drug}")
         return ClassificationResult.model_validate(parse_json_object(raw))
     except (LLMParseError, LLMResponseError, ValidationError) as e:
@@ -370,7 +372,7 @@ def run_classification(
                         writer.write_one(
                             post_id=entry["id"], drug=drug, author=entry["author"],
                             sentiment=result.sentiment, signal=result.signal,
-                            side_effects=result.side_effects,
+                            side_effects=result.side_effects, negative_reason=result.negative_reason,
                         )
             done += len(batch)
             log.info(f"Classified {done}/{total}...")

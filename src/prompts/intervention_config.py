@@ -119,6 +119,17 @@ sentiment: positive | negative | mixed | neutral
   "I take 20 mg daily" is neutral / n/a with personal_use=true, not evidence of benefit
   or no effect. "It did nothing for me" remains negative with personal_use=true.
 
+negative_reason: harm | no_effect | unclear | null
+  Decide sentiment first, by the rules above. This field never changes it.
+  harm      = the author says {name} made them worse or caused a bad reaction, even if
+              they name no symptom ("only made me worse", "couldn't tolerate it") and
+              even if they also say it didn't help
+  no_effect = the author says {name} didn't help, stopped helping or wasn't enough, and
+              reports no harm from it ("did nothing", "still sick after 3 months on it")
+  unclear   = negative, but the text doesn't say which
+  null      = sentiment is positive, mixed or neutral
+  An illness that carried on or got worse by itself is not harm from {name}.
+
 signal: strong | moderate | weak | n/a
   strong   = any of:
              - quantified improvement (steps, HRV, named symptoms improving)
@@ -203,4 +214,4 @@ side_effects: list of objects naming side effects the author attributes to {name
   (depression was caused by the deficiency, and vitamin D resolved it — it is not a side effect).
   e.g. "LDN helped my fatigue" → side_effects=[] (fatigue is the condition being treated, not a side effect).
 
-Respond ONLY with JSON: {{"sentiment":"...","signal":"...","personal_use":true,"side_effects":[{{"effect":"...","severity":null}}]}}"""
+Respond ONLY with JSON: {{"sentiment":"...","negative_reason":"... or null","signal":"...","personal_use":true,"side_effects":[{{"effect":"...","severity":null}}]}}"""
