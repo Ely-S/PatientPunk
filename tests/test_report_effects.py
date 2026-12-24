@@ -92,7 +92,55 @@ def test_write_time_checks_drop_foreign_quotes_and_null_unlisted_dose_ids() -> N
         EffectValue(domain="sleep or wakefulness", symptom="sleep", direction="worsened", attribution="target", quote="my sleep."),  # in the report, but two words
     ]
     kept, quote_drops, dose_drops = apply_effect_checks(effects, REPORT, listed_dose_ids={7})
-    assert [(e.symptom, e.dose) for e in kept] == [("brain fog", 7), ("sleep", None)] and (quote_drops, dose_drops) == (2, 1)
+    assert [(e.symptom, e.dose) for e in kept] == [("brain fog", 7), ("sleep", None)] and dose_drops == 1
+    assert quote_drops == {"improved": 1, "worsened": 1}
+
+
+@pytest.mark.parametrize(("report", "kept"), [
+    ("Did nothing.", True), ("Took it for a month. Did nothing! Quit.", True), ("did nothing", True),
+    ("It did nothing bad to me.", False), ("I feared it did nothing.", False),
+])
+def test_a_short_quote_is_kept_only_when_it_is_a_whole_sentence(report: str, kept: bool) -> None:
+    effect = EffectValue(domain="overall", symptom="did nothing", direction="no_change", attribution="target", quote="Did nothing.")
+    effects, quote_drops, _ = apply_effect_checks([effect], report, set())
+    assert bool(effects) == kept and quote_drops == ({} if kept else {"no_change": 1})
+
+
+def test_domains_can_carry_a_note_for_the_model() -> None:
+    domains = ["cds overall | the condition itself", "overall"]
+    prompt = effects_system_prompt("ldn", domains=domains)
+    assert '- "cds overall": the condition itself\n- "overall"\n' in prompt
+    assert "energy or motivation" not in prompt  # the example must not name a domain the list doesn't have
+
+
+def test_worse_after_stopping_is_kept_out_of_the_latest_view_and_an_older_database_is_upgraded(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    def effect(direction: str, **extra) -> dict:
+        return {"domain": "cds overall", "symptom": "fog", "direction": direction, "attribution": "ldn", "quote": REPORT, **extra}
+
+    monkeypatch.setattr(report_context, "llm_call", lambda *a, **k: json.dumps([{"item_id": 0, "effects": [
+        effect("improved", after_stopping=False), effect("worsened", after_stopping=True)]}]))
+    db = tmp_path / "old.db"
+    column = next(line for line in SCHEMA_SQL.read_text(encoding="utf-8").splitlines() if line.startswith("    after_stopping "))
+    old_schema = SCHEMA_SQL.read_text(encoding="utf-8").replace(column + "\n", "").replace(
+        "REFERENCES report_doses(dose_id),", "REFERENCES report_doses(dose_id)").replace("WHERE after_stopping IS NOT 1", "")
+    with sqlite3.connect(db) as conn:
+        conn.executescript(old_schema)
+        conn.executescript(f"""
+            INSERT INTO users VALUES ('u1', 'test', 0);
+            INSERT INTO posts (post_id, user_id, body_text, scraped_at) VALUES ('p', 'u1', '{REPORT}', 0);
+            INSERT INTO treatment (id, canonical_name) VALUES (1, 'ldn');
+            INSERT INTO extraction_runs (run_id, run_at, commit_hash, extraction_type, config) VALUES (1, 0, 'a', 'treatment_sentiment', '{{}}'), (2, 0, 'a', 'report_effects', '{{}}');
+            INSERT INTO treatment_reports (report_id, run_id, post_id, user_id, drug_id, sentiment, signal_strength) VALUES (1, 1, 'p', 'u1', 1, 'mixed', 'strong');
+            INSERT INTO report_effects (report_id, run_id, ordinal, domain, symptom, direction, attribution, quote) VALUES (1, 2, 0, 'overall', 'old', 'improved', 'target', 'q');
+        """)
+    summary = run_effects_extraction(None, db, "ldn", domains=["CDS overall | the condition itself", "overall"], workers=1)
+    assert (summary.rows, summary.dropped, summary.quote_drops) == (2, 0, {})
+    with sqlite3.connect(db) as conn:
+        assert conn.execute("SELECT direction, after_stopping FROM report_effects ORDER BY effect_id").fetchall() == [
+            ("improved", None), ("improved", 0), ("worsened", 1)]
+        assert conn.execute("SELECT direction FROM report_effects_latest").fetchall() == [("improved",)]
+        assert conn.execute("SELECT COUNT(*) FROM report_effects_latest_all").fetchone() == (2,)
 
 
 def test_run_writes_rows_links_doses_records_config_and_the_latest_view_follows_reruns(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -135,7 +183,7 @@ def test_run_writes_rows_links_doses_records_config_and_the_latest_view_follows_
     first = run_effects_extraction(None, db, "7,8-dhf", excluded_compounds=["4'-DMA-7,8-DHF"], workers=1)
 
     assert (first.reports, first.reports_with_rows, first.rows, first.failed) == (2, 1, 3, 0)
-    assert (first.dropped, first.quote_drops, first.dose_link_drops) == (0, 1, 1)
+    assert (first.dropped, first.quote_drops, first.dose_link_drops) == (0, {"improved": 1}, 1)
     assert (first.alias_label_drops, first.other_compound_relabels, first.rewrites) == (1, 0, 0)
     reply_item = next(it for p in payloads for it in p["items"] if "20mg" in it["report"])
     assert reply_item["doses"] == [{"id": 7, "quote": "At 20mg it fixed my brain fog."}]
