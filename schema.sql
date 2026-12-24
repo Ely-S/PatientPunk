@@ -154,11 +154,12 @@ CREATE TABLE report_effects (
     severity    TEXT CHECK (severity IN ('mild', 'moderate', 'severe', 'life_threatening')),  -- only when the author states it; NULL means unspecified, not mild
     attribution TEXT NOT NULL CHECK (attribution IN ('target', 'stack', 'unclear', 'other compound')),
     quote       TEXT NOT NULL,       -- verbatim sentence from the post
-    dose_id     INTEGER REFERENCES report_doses(dose_id)  -- NULL unless the author ties the effect to a stated dose; the dose row's own run_id says which dose run it came from
+    dose_id     INTEGER REFERENCES report_doses(dose_id),  -- NULL unless the author ties the effect to a stated dose; the dose row's own run_id says which dose run it came from
+    after_stopping INTEGER CHECK (after_stopping IN (0, 1))  -- 1: got worse after stopping the drug, which withdrawal can also cause; NULL: from a run that counted it as improved
 );
 CREATE INDEX idx_re_report ON report_effects(report_id);
 -- Each report's rows from its newest effects run (report_runs); none when that run found no effect.
-CREATE VIEW IF NOT EXISTS report_effects_latest AS
+CREATE VIEW IF NOT EXISTS report_effects_latest_all AS
     SELECT e.* FROM report_effects e
     WHERE e.run_id = (
         SELECT MAX(rr.run_id) FROM report_runs rr JOIN extraction_runs r ON r.run_id = rr.run_id
@@ -168,6 +169,9 @@ CREATE VIEW IF NOT EXISTS report_effects_latest AS
         SELECT MAX(tr2.report_id) FROM treatment_reports tr2 JOIN treatment_reports tr ON tr.report_id = e.report_id
         WHERE tr2.post_id = tr.post_id AND tr2.drug_id = tr.drug_id
     );
+-- The same without what got worse after stopping, which is neither a benefit nor a harm of taking the drug.
+CREATE VIEW IF NOT EXISTS report_effects_latest AS
+    SELECT * FROM report_effects_latest_all WHERE after_stopping IS NOT 1;
 
 -- Each user's profile from their newest demographics run; rows from CSV loads never count.
 CREATE VIEW IF NOT EXISTS user_profiles_latest AS

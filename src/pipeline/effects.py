@@ -31,16 +31,18 @@ from pipeline.report_context import (
     run_report_step,
     serialize_batch,
 )
-from prompts.effects_config import ATTRIBUTIONS, DOMAINS, effects_system_prompt
+from prompts.effects_config import ATTRIBUTIONS, DOMAINS, domain_name, effects_system_prompt
 from utilities import MODEL_STRONG, LLMParseError, log
 from utilities.db import REPORT_DOSES_DDL, ReportWriter
 
 TOKENS_PER_ITEM = 500
 _NON_ALNUM = re.compile(r"[^a-z0-9]+")
+_SENTENCE_END = re.compile(r"[.!?…]+(?:\s|$)")
 
 # Kept identical to schema.sql (with IF NOT EXISTS, the backfill, and the view recreated) so the step also works
 # on databases created before the table existed. Run after utilities.db.REPORT_DOSES_DDL, which creates report_runs.
-REPORT_EFFECTS_DDL = """
+_AFTER_STOPPING = " after_stopping INTEGER CHECK (after_stopping IN (0, 1))"
+REPORT_EFFECTS_DDL = f"""
 CREATE TABLE IF NOT EXISTS report_effects (
     effect_id   INTEGER PRIMARY KEY AUTOINCREMENT,
     report_id   INTEGER NOT NULL REFERENCES treatment_reports(report_id),
@@ -52,13 +54,15 @@ CREATE TABLE IF NOT EXISTS report_effects (
     severity    TEXT CHECK (severity IN ('mild', 'moderate', 'severe', 'life_threatening')),
     attribution TEXT NOT NULL CHECK (attribution IN ('target', 'stack', 'unclear', 'other compound')),
     quote       TEXT NOT NULL,
-    dose_id     INTEGER REFERENCES report_doses(dose_id)
+    dose_id     INTEGER REFERENCES report_doses(dose_id),
+   {_AFTER_STOPPING}
 );
 CREATE INDEX IF NOT EXISTS idx_re_report ON report_effects(report_id);
 -- Rows written before report_runs existed count as processed by the run that wrote them.
 INSERT OR IGNORE INTO report_runs (run_id, report_id) SELECT DISTINCT run_id, report_id FROM report_effects;
-DROP VIEW IF EXISTS report_effects_latest;  -- recreated: a database from before report_runs has an older definition
-CREATE VIEW report_effects_latest AS
+DROP VIEW IF EXISTS report_effects_latest;  -- recreated: an older database has an older definition
+DROP VIEW IF EXISTS report_effects_latest_all;
+CREATE VIEW report_effects_latest_all AS
     SELECT e.* FROM report_effects e
     WHERE e.run_id = (
         SELECT MAX(rr.run_id) FROM report_runs rr JOIN extraction_runs r ON r.run_id = rr.run_id
@@ -68,6 +72,8 @@ CREATE VIEW report_effects_latest AS
         SELECT MAX(tr2.report_id) FROM treatment_reports tr2 JOIN treatment_reports tr ON tr.report_id = e.report_id
         WHERE tr2.post_id = tr.post_id AND tr2.drug_id = tr.drug_id
     );
+CREATE VIEW report_effects_latest AS
+    SELECT * FROM report_effects_latest_all WHERE after_stopping IS NOT 1;
 """
 SEVERITIES = ("mild", "moderate", "severe", "life_threatening")
 
@@ -84,6 +90,7 @@ class EffectValue(BaseModel):
     attribution: Literal["target", "stack", "unclear", "other compound"]
     quote: str
     dose: int | None = None
+    after_stopping: bool = False
 
     @model_validator(mode="before")
     @classmethod
@@ -99,6 +106,7 @@ class EffectValue(BaseModel):
         data["direction"] = str(data.get("direction") or "").strip().lower().replace(" ", "_")
         severity = str(data.get("severity") or "").strip().lower().replace(" ", "_").replace("-", "_")
         data["severity"] = severity if severity in SEVERITIES else None  # anything else is "not stated"
+        data["after_stopping"] = str(data.get("after_stopping")).strip().lower() == "true"
         dose = data.get("dose")
         if isinstance(dose, str) and dose.strip().isdigit():
             dose = int(dose)
@@ -110,7 +118,7 @@ class EffectValue(BaseModel):
 
 @dataclass(frozen=True)
 class EffectRunSummary(StepSummary):
-    quote_drops: int              # effects dropped because their quote is not in the report or has fewer than three words
+    quote_drops: dict[str, int]   # effects dropped by apply_effect_checks because of their quote, per direction
     dose_link_drops: int          # dose ids the model returned that were not among the report's listed doses
     alias_label_drops: int        # effects dropped because the attribution label contains a name of the drug without being one
     other_compound_relabels: int  # attribution labels outside the vocabulary and the drug's names, stored as "other compound"
@@ -206,7 +214,7 @@ def parse_effects_response(
             if effect.domain not in domains:
                 dropped += 1
                 continue
-            key = (effect.domain, effect.symptom, effect.direction, effect.severity, effect.attribution, effect.quote, effect.dose)
+            key = (effect.domain, effect.symptom, effect.direction, effect.severity, effect.attribution, effect.quote, effect.dose, effect.after_stopping)
             if key not in seen:
                 seen.add(key)
                 effects.append(effect)
@@ -216,18 +224,21 @@ def parse_effects_response(
 
 def apply_effect_checks(
     effects: list[EffectValue], report_text: str, listed_dose_ids: set[int]
-) -> tuple[list[EffectValue], int, int]:
+) -> tuple[list[EffectValue], Counter[str], int]:
     """Write-time checks: drop an effect whose quote is not in the report (compared on
-    lower-case letters and digits) or has fewer than three words (the prompt asks for the
-    sentence); null a ``dose`` that is not one of the report's listed dose ids. Returns the
-    kept effects and the two counts."""
+    lower-case letters and digits) or has fewer than three words, unless those words are a whole
+    sentence of the report ("Did nothing."); null a ``dose`` that is not one of the report's listed
+    dose ids. Returns the kept effects, the dropped ones per direction, and the nulled doses."""
     haystack = _NON_ALNUM.sub("", report_text.lower())
+    sentences = {_NON_ALNUM.sub("", s) for s in _SENTENCE_END.split(report_text.lower())}
     kept: list[EffectValue] = []
-    quote_drops = dose_link_drops = 0
+    quote_drops: Counter[str] = Counter()
+    dose_link_drops = 0
     for effect in effects:
         words = [w for w in _NON_ALNUM.split(effect.quote.lower()) if w]
-        if len(words) < 3 or "".join(words) not in haystack:
-            quote_drops += 1
+        quote = "".join(words)
+        if not quote or quote not in (haystack if len(words) >= 3 else sentences):
+            quote_drops[effect.direction] += 1
             continue
         if effect.dose is not None and effect.dose not in listed_dose_ids:
             dose_link_drops += 1
@@ -253,11 +264,15 @@ def run_effects_extraction(
 ) -> EffectRunSummary:
     """Extract effects for every latest report of ``drug`` in ``db_path`` and write report_effects rows."""
     domains = tuple(d.strip().lower() for d in domains if d.strip())
-    domain_set = frozenset(domains)
+    domain_set = frozenset(map(domain_name, domains))
     counts: Counter[str] = Counter()
+    quote_drops: Counter[str] = Counter()
     counts_lock = threading.Lock()  # parse runs on the pool's threads
 
     def setup(conn: sqlite3.Connection, aliases: list[str], excluded_compounds: list[str]) -> Step:
+        columns = {row[1] for row in conn.execute("PRAGMA table_info(report_effects)")}
+        if columns and "after_stopping" not in columns:  # a database from before it existed
+            conn.execute("ALTER TABLE report_effects ADD COLUMN" + _AFTER_STOPPING)
         conn.executescript(REPORT_DOSES_DDL + REPORT_EFFECTS_DDL)  # report_runs and the dose view first: load_report_doses reads it
         doses_by_report, dose_run_ids = load_report_doses(conn, drug)
         target_names = frozenset(a.strip().lower() for a in ["target", drug, *aliases] if a.strip())
@@ -272,8 +287,9 @@ def run_effects_extraction(
 
         def write(writer: ReportWriter, context: ReportContext, effects: list[EffectValue]) -> int:
             listed = {dose_id for dose_id, _quote in doses_by_report.get(context.report_id, [])}
-            kept, quote_drops, dose_link_drops = apply_effect_checks(effects, context.text, listed)
-            counts.update(quote_drops=quote_drops, dose_link_drops=dose_link_drops)
+            kept, dropped_quotes, dose_link_drops = apply_effect_checks(effects, context.text, listed)
+            quote_drops.update(dropped_quotes)
+            counts.update(dose_link_drops=dose_link_drops)
             return writer.write_effects(context.report_id, kept)
 
         return Step(
@@ -291,7 +307,7 @@ def run_effects_extraction(
         batch_size=batch_size, parent_chars=parent_chars, solo_above_chars=solo_above_chars, limit=limit,
     )
     return EffectRunSummary(
-        **asdict(s), quote_drops=counts["quote_drops"], dose_link_drops=counts["dose_link_drops"],
+        **asdict(s), quote_drops=dict(quote_drops), dose_link_drops=counts["dose_link_drops"],
         alias_label_drops=counts["alias_label_drops"], other_compound_relabels=counts["other_compound_relabels"],
         rewrites=counts["rewrites"],
     )

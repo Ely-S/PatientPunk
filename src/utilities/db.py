@@ -203,10 +203,10 @@ class ReportWriter:
 
     def write_effects(self, report_id: int, effects) -> int:
         """Insert ``effects`` (objects with domain, symptom, direction, severity, attribution, quote,
-        dose — e.g. pipeline.effects.EffectValue) as this run's report_effects rows; see insert_report_rows."""
+        dose, after_stopping — e.g. pipeline.effects.EffectValue) as this run's report_effects rows; see insert_report_rows."""
         return self.insert_report_rows(
-            "report_effects", ("domain", "symptom", "direction", "severity", "attribution", "quote", "dose_id"), report_id,
-            [(e.domain, e.symptom, e.direction, e.severity, e.attribution, e.quote, e.dose) for e in effects],
+            "report_effects", ("domain", "symptom", "direction", "severity", "attribution", "quote", "dose_id", "after_stopping"), report_id,
+            [(e.domain, e.symptom, e.direction, e.severity, e.attribution, e.quote, e.dose, e.after_stopping) for e in effects],
         )
 
     def flush(self):
