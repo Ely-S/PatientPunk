@@ -1,0 +1,58 @@
+"""Run every extraction step of the study on one database, through Codex.
+
+    uv run python studies/sct/run_extraction.py --db <copy of the corpus> --codebook <codebook.toml> --work <folder>
+
+Steps: demographics and conditions, codebook labels, then treatment reports and effects for each of the three
+drugs. Stops at the first failure or usage limit. Replies are cached in <work>/cache, so the same command picks
+up where it stopped. The database is written to: give it a copy, never the loaded corpus.
+"""
+import argparse
+import os
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+from authors import DRUGS, effect_domains
+
+ROOT = Path(__file__).resolve().parents[2]
+BATCH = "20"
+
+
+def commands(db: Path, codebook: Path, work: Path) -> list[tuple[str, list[str]]]:
+    steps = [("demographics", ["src/extract_demographics_conditions.py", "--db", db, "--batch-size", BATCH]),
+             ("labels", ["src/run_labels_pipeline.py", "--db", db, "--codebook", codebook, "--batch-size", BATCH])]
+    for drug in DRUGS:
+        exclude = ["--drug-exclude-file", "drug_files/dexmethylphenidate.txt"] if drug == "methylphenidate" else []
+        steps.append((f"{drug} reports", ["src/run_sentiment_pipeline.py", "--db", db, "--output-dir", work / drug,
+                                          "--drug-file", f"drug_files/{drug}.txt", *exclude, "--workers", "8"]))
+        steps.append((f"{drug} effects", ["src/run_effects_pipeline.py", "--db", db, "--drug", drug, "--batch-size", BATCH,
+                                          "--domains-file", work / "effect_domains.txt"]))
+    return steps
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    parser.add_argument("--db", required=True, type=Path)
+    parser.add_argument("--codebook", required=True, type=Path)
+    parser.add_argument("--work", required=True, type=Path)
+    parser.add_argument("--only", nargs="*", help="Run only steps whose name contains one of these")
+    args = parser.parse_args()
+    db, codebook, work = (p.resolve() for p in (args.db, args.codebook, args.work))
+    work.mkdir(parents=True, exist_ok=True)
+    (work / "effect_domains.txt").write_text(effect_domains(codebook), encoding="utf-8")
+    env = os.environ | {"LLM_PROVIDER": "codex", "MODEL_FAST": "gpt-6-luna", "MODEL_STRONG": "gpt-6-luna", "CODEX_EFFORT": "medium",
+                        "LLM_CACHE": "1", "LLM_CACHE_DIR": str(work / "cache")}
+    for name, command in commands(db, codebook, work):
+        if args.only and not any(part in name for part in args.only):
+            continue
+        started = time.time()
+        with open(work / f"{name.replace(' ', '_')}.log", "a", encoding="utf-8") as log:
+            code = subprocess.run([sys.executable, *map(str, command)], cwd=ROOT, env=env, stdout=log, stderr=log).returncode
+        print(f"{name}: {'done' if code == 0 else f'FAILED ({code}), see {log.name}'} in {time.time() - started:.0f}s", flush=True)
+        if code:
+            sys.exit(code)
+
+
+if __name__ == "__main__":
+    main()

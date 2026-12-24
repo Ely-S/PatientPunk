@@ -37,9 +37,12 @@ Rules:
 
 1. Give a label only when the author says it about themselves, now or in the past. Questions,
    general statements ("people with this daydream a lot"), advice, quoted lists and other people's
-   experiences do not count. "Same here" counts for what "replying_to" describes, if that is clear.
+   experiences do not count. Nor does something the author says a drug, or stopping one, caused
+   ("Xanax makes me sleepy"). "Same here" counts for what "replying_to" describes, if that is clear.
 2. "stance" is "reports" when the author says it is true of them, and "denies" when they say
-   it is not ("I don't daydream at all"). Not mentioning something is neither: leave it out.
+   it is not and does not say it ever was ("I don't daydream at all"). Something that got
+   better, went away or that a treatment did not change was true of them: "Xanax ended my
+   panic" and "Xanax did nothing for my panic" are both "reports" for panic. Not mentioning something is neither: leave it out.
 3. Use only the label names above, exactly as written. Follow each meaning and its "Not" line. If
    nothing fits, leave it out; do not stretch a label. An item can have several labels or none:
    none is common, and is "labels": [].

@@ -312,3 +312,115 @@ def test_effect_domains_come_from_the_codebook(study):
     _, book, _ = study
     assert authors.effect_domains(book).splitlines() == [
         "daydreams | They daydream", "tires easily | m", "brain fog | m", "cds overall | m", "overall | m"]
+
+
+# ── The pilot ────────────────────────────────────────────────────────────────
+
+import random  # noqa: E402
+from datetime import datetime, timedelta, timezone  # noqa: E402
+
+import coding_page  # noqa: E402
+import pilot  # noqa: E402
+
+
+def test_pick_gives_every_post_its_stated_chance():
+    flags = {f"c{i}": {"common"} for i in range(300)} | {f"r{i}": {"rare", "common"} for i in range(20)} | {"none": set()}
+    rng, runs, hits = random.Random(0), 3000, pilot.Counter()
+    for _ in range(runs):
+        picked = pilot.pick(flags, dict.fromkeys(flags, 0.5), 60, rng)
+        assert len(picked) in (59, 60, 61) and "none" not in picked
+        hits.update(picked.keys())
+    assert all(hits[f"r{i}"] == runs for i in range(20))  # a rare label's posts are all taken
+    stated = picked[next(p for p in picked if p.startswith("c"))] / 0.5  # 0.5 is the chance of being pooled
+    assert sum(hits[f"c{i}"] for i in range(300)) / 300 / runs == pytest.approx(stated, rel=0.02)
+
+
+def test_alpha_matches_a_worked_example():
+    # Krippendorff's two-coder yes/no example: 10 units, 4 disagreements, 14 zeros and 6 ones -> 0.095
+    a = [0, 1, 0, 0, 0, 0, 0, 0, 1, 0]
+    b = [1, 1, 1, 0, 0, 1, 0, 0, 0, 0]
+    assert pilot.alpha(a, b) == pytest.approx(0.095, abs=0.001)
+    assert pilot.alpha([True, False], [True, False]) == 1 and pilot.alpha([False], [False]) is None
+
+
+def test_scores_are_weighted_and_small_fields_are_not_validated():
+    eli = {f"p{i}": {"x"} if i < 40 else set() for i in range(80)}
+    model = {f"p{i}": {"x"} if i < 30 or i >= 78 else set() for i in range(80)} | {"q": set()}
+    weights = {p: 3.0 if p in ("p30", "p31") else 1.0 for p in eli}
+    eli["q"] = {"x"}
+    r = pilot.score_fields(["x", "y"], eli, model, weights, ["q"], {p: eli[p] for p in list(eli)[:60]})["x"]
+    assert r["precision"]["value"] == round(30 / 32, 3) and r["recall"]["value"] == round(30 / 44, 3)
+    assert (r["self_agreement"], r["result"], r["random_posts"]["model_missed"]) == (1.0, "fails", 1)
+    assert pilot.score_fields(["y"], eli, model, weights, [], {})["y"]["result"].startswith("not validated")
+
+
+def test_facts_of_one_post():
+    groups = {"daydreams": "daydreaming", "brain fog": "other symptom", "loses jobs": "daily impact"}
+    assert pilot.facts({"daydreams", "loses jobs", "gone"}, {"atomoxetine": "improved", "methylphenidate": "no CDS symptom"}, groups) == {
+        "any daydreaming symptom", "loses jobs", "took atomoxetine", "took methylphenidate", "CDS-symptom effect", "improved"}
+
+
+def test_pilot_corpus_keeps_only_the_pilot_and_its_context(tmp_path, monkeypatch):
+    db, reading, out = tmp_path / "all.db", tmp_path / "reading", tmp_path / "pilot"
+    with sqlite3.connect(db) as conn:
+        conn.executescript((ROOT / "schema.sql").read_text())
+        conn.executemany("INSERT INTO users VALUES (?, 'SCT', 0)", [(f"u{i}",) for i in range(300)])
+        for i in range(300):  # each author starts a thread and answers the next one
+            conn.execute("INSERT INTO posts (post_id, user_id, title, body_text, post_date, scraped_at) VALUES (?,?,'t',?,1,0)", (f"a{i}", f"u{i}", "Strattera helped" if i % 3 == 0 else "hello"))
+        conn.executemany("INSERT INTO posts (post_id, parent_id, user_id, body_text, post_date, scraped_at) VALUES (?,?,?,'reply',2,0)", [(f"b{i}", f"a{(i + 1) % 300}", f"u{i}") for i in range(300)])
+    reading.mkdir()
+    (reading / "items.jsonl").write_text('{"post_id": "a0", "user_id": "u0"}\n')
+    (reading / "log.jsonl").write_text('{"kind": "read", "post_id": "a0"}\n')
+    monkeypatch.setattr(pilot, "POOL", {"drug": 40, "other": 40})
+    monkeypatch.setattr(pilot, "AUDIT_AUTHORS", 8)
+    monkeypatch.setattr(pilot, "AUDIT_MIN_DRUG", 4)
+    pilot.corpus(db, reading, out)
+    design = json.loads((out / "design.json").read_text())
+    with sct_data.read_only(out / "pilot.db") as conn:
+        users = {u for (u,) in conn.execute("SELECT DISTINCT user_id FROM posts WHERE user_id != 'deleted'")}
+        n = conn.execute("SELECT COUNT(*) FROM posts WHERE user_id != 'deleted'").fetchone()[0]
+        assert "u0" not in users and not list(conn.execute("PRAGMA foreign_key_check"))
+        assert conn.execute("SELECT COUNT(*) FROM posts WHERE user_id = 'deleted' AND post_id NOT IN (SELECT parent_id FROM posts WHERE parent_id IS NOT NULL)").fetchone() [0] == 0
+    assert n == 80 + 2 * len(design["audit_authors"])
+    assert {p["stratum"] for p in design["pool"].values()} == {"drug", "other"}
+    with sqlite3.connect(db) as conn:
+        assert conn.execute("SELECT COUNT(*) FROM posts").fetchone() == (600,)  # the corpus itself is untouched
+
+
+GROUPS = {HAS: "status", SUSPECTS: "status", NOT: "status", "daydreams": "daydreaming", "loses jobs": "daily impact"}
+
+
+def test_coding_asks_one_thing_at_a_time_and_comes_back_after_two_weeks(tmp_path):
+    log, now = local_page.Log(tmp_path / "codes.jsonl"), [datetime.now(timezone.utc)]
+    made_up = [{"post_id": f"p{i}", "text": f"text {i}", "replying_to": ""} for i in range(2)]
+    people = [{"author": 1, "posts": made_up}]
+    make = lambda what: coding_page.make_app(made_up, people, log, GROUPS, dict.fromkeys(GROUPS, "m"), what, lambda: now[0])  # noqa: E731
+    app = make("posts")
+
+    def answer(key, step, *values, **extra):
+        app("/", {"key": [key], "step": [step], **({"answer": list(values)} if values else {}), **extra})
+
+    assert "Do they say they have CDS" in app("/", {})[1]
+    answer("p0", "status", HAS)
+    answer("p0", "status", HAS)  # a double click changes nothing
+    answer("p0", "symptoms", "daydreams")
+    answer("p0", "themes")
+    answer("p0", "drugs", "atomoxetine", "methylphenidate")
+    answer("p0", "result:atomoxetine", "improved")
+    assert "What did methylphenidate do" in app("/", {})[1]
+    answer("p0", "result:methylphenidate", "", back=["1"])
+    answer("p0", "result:atomoxetine", "mixed")
+    answer("p0", "result:methylphenidate", "no change")
+    answer("p1", "status", nothing=["1"])
+    assert "All done" in app("/", {})[1]
+    assert [(e["post_id"], e["labels"], e["took"]) for e in log.of("coded")] == [
+        ("p0", ["daydreams", HAS], {"atomoxetine": "mixed", "methylphenidate": "no change"}), ("p1", [], {})]
+    app = make("again")
+    assert "Not yet" in app("/", {})[1]
+    now[0] += timedelta(days=15)
+    page = app("/", {})[1]
+    assert "text" in page and "checked" not in page  # nothing carried over from the first time
+    app = make("authors")
+    assert "1 of 2" in app("/", {})[1]
+    answer("author-1", "status", nothing=["1"])
+    assert log.of("author") == [log.events[-1]] and log.events[-1]["status"] == NOT_STATED
