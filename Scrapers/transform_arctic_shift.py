@@ -8,9 +8,12 @@ Arctic Shift's download tool produces two separate NDJSON files:
 
 This script:
   1. Reads both files (supports .zst compressed or plain .jsonl/.ndjson)
-  2. Groups comments under their parent posts via link_id
-  3. Hashes all usernames (SHA-256) for privacy
-  4. Outputs subreddit_posts.json in the same format as scrape_corpus.py
+  2. Keeps one subreddit, and one copy of each Reddit id (the last one read)
+  3. Groups comments under their parent posts via link_id
+  4. Hashes all usernames for privacy: SHA-256, or HMAC-SHA-256 with --hash-key-file
+  5. Drops the author of bot items (see is_bot), so the importer stores them under its `deleted`
+     user: replies keep their context and nothing counts the bot as a patient
+  6. Outputs subreddit_posts.json in the same format as scrape_corpus.py
 
 Usage:
     python transform_arctic_shift.py --posts posts.ndjson --comments comments.ndjson
@@ -24,21 +27,41 @@ and src/run_pipeline.py).
 import argparse
 import io
 import json
+import re
 import sys
-from collections import defaultdict
-from datetime import datetime, timezone
+from collections import Counter, defaultdict
 from pathlib import Path
 
-from db_to_corpus import DELETED, author_hash
+from db_to_corpus import author_hash, load_hash_key, utc_iso
+
+# A name ending in "bot" ("RemindMeBot", "ocd_bot_"), but not "robot", which people use; and a subreddit's shared
+# "<name>-ModTeam" account, which is not one person.
+_BOT_NAME = re.compile(r"(?<!ro)bot[_-]?$|-modteam$", re.IGNORECASE)
+# Bots the pattern misses, in lower case.
+BOT_NAMES = frozenset({
+    "automoderator", "autotldr", "bot_metric", "grammar-bot-elite", "linkfixerbotsnr", "mentionhelper",
+    "thehelperdroid", "totesmessenger",
+})
 
 
-def utc_iso(ts) -> str:
-    """Convert a value to ISO 8601 UTC string."""
-    if isinstance(ts, str):
-        return ts
-    if isinstance(ts, (int, float)):
-        return datetime.fromtimestamp(ts, tz=timezone.utc).isoformat()
-    return ""
+def is_bot(author) -> bool:
+    return isinstance(author, str) and (author.lower() in BOT_NAMES or _BOT_NAME.search(author) is not None)
+
+
+def person_hash(author, key: bytes | None) -> str | None:
+    """author_hash, or None for a bot as for a deleted account."""
+    return None if is_bot(author) else author_hash(author, key)
+
+
+def full_parent_id(parent_id) -> str:
+    """Reddit's prefixed parent id. Some archived comments hold a parent comment's id as a base-10 number instead."""
+    if not isinstance(parent_id, int):
+        return parent_id or ""
+    digits = ""
+    while parent_id:
+        parent_id, digit = divmod(parent_id, 36)
+        digits = "0123456789abcdefghijklmnopqrstuvwxyz"[digit] + digits
+    return f"t1_{digits}"
 
 
 def open_ndjson(path: Path):
@@ -70,25 +93,25 @@ def open_ndjson(path: Path):
                         continue
 
 
-def build_comment(c: dict) -> dict:
+def build_comment(c: dict, key: bytes | None = None) -> dict:
     """Transform an Arctic Shift comment into our format."""
     return {
         "comment_id": f"t1_{c.get('id', '')}",
         "body": c.get("body", ""),
-        "author_hash": author_hash(c.get("author")),
+        "author_hash": person_hash(c.get("author"), key),
         "created_utc": utc_iso(c.get("created_utc", "")),
         "score": c.get("score", 0),
-        "parent_id": c.get("parent_id", ""),
+        "parent_id": full_parent_id(c.get("parent_id")),
     }
 
 
-def build_post(p: dict, comments: list[dict]) -> dict:
+def build_post(p: dict, comments: list[dict], key: bytes | None = None) -> dict:
     """Transform an Arctic Shift post into our format."""
     return {
         "post_id": f"t3_{p.get('id', '')}",
         "title": p.get("title", ""),
         "body": p.get("selftext", ""),
-        "author_hash": author_hash(p.get("author")),
+        "author_hash": person_hash(p.get("author"), key),
         "created_utc": utc_iso(p.get("created_utc", "")),
         "score": p.get("score", 0),
         "num_comments_api": p.get("num_comments", 0),
@@ -114,72 +137,64 @@ Examples:
     parser.add_argument("--comments", required=True, type=Path, help="Path to comments NDJSON file (.ndjson, .jsonl, or .zst)")
     parser.add_argument("--output", type=Path, default=Path(__file__).parent.parent / "output" / "subreddit_posts.json", help="Output path (default: output/subreddit_posts.json)")
     parser.add_argument("--subreddit", default="covidlonghaulers", help="Subreddit name for filtering (default: covidlonghaulers)")
+    parser.add_argument("--hash-key-file", type=Path, default=None,
+                        help="Text file with a secret key for the username hash (default: plain SHA-256, as older databases use)")
     args = parser.parse_args()
+    try:
+        key = load_hash_key(args.hash_key_file) if args.hash_key_file is not None else None
+    except ValueError as e:
+        parser.error(str(e))
+    print(f"Username hash: {'HMAC-SHA-256 with a key' if key else 'plain SHA-256'}")
+
+    def in_subreddit(item: dict) -> bool:
+        return not args.subreddit or (item.get("subreddit") or "").lower() == args.subreddit.lower()
 
     print(f"Reading posts from {args.posts}...")
     posts_by_id: dict[str, dict] = {}
     post_count = 0
     for p in open_ndjson(args.posts):
-        # Filter to subreddit if specified
-        sub = (p.get("subreddit") or "").lower()
-        if args.subreddit and sub != args.subreddit.lower():
+        if not in_subreddit(p):
             continue
-        post_id = p.get("id", "")
-        posts_by_id[post_id] = p
+        posts_by_id[p.get("id", "")] = p
         post_count += 1
         if post_count % 5000 == 0:
             print(f"  {post_count} posts read...")
     print(f"  {post_count} posts loaded.")
 
     print(f"\nReading comments from {args.comments}...")
-    comments_by_post: dict[str, list[dict]] = defaultdict(list)
+    # Built as they are read: a large subreddit's raw comments do not fit in memory. Id -> (post id, bot name or None, comment).
+    comments_by_id: dict[str, tuple[str, str | None, dict]] = {}
     comment_count = 0
-    skipped = 0
     for c in open_ndjson(args.comments):
-        # link_id is "t3_<post_id>" — extract the post_id
-        link_id = c.get("link_id", "")
-        if link_id.startswith("t3_"):
-            post_id = link_id[3:]
-        else:
-            post_id = link_id
-
-        # Only keep comments for posts we have
-        if post_id in posts_by_id:
-            comments_by_post[post_id].append(build_comment(c))
-            comment_count += 1
-        else:
-            skipped += 1
-
-        if (comment_count + skipped) % 50000 == 0:
-            print(f"  {comment_count} comments matched, {skipped} skipped...")
-    print(f"  {comment_count} comments matched to posts, {skipped} skipped (no matching post).")
-
-    # Deduplicate posts by (author, title) — same logic as scrape_corpus.py
-    print(f"\nBuilding output...")
-    seen_keys: set[tuple] = set()
-    output: list[dict] = []
-    duplicates = 0
-
-    def _sort_key(item):
-        ts = item[1].get("created_utc", "")
-        if isinstance(ts, (int, float)):
-            return str(ts)
-        return str(ts) if ts else ""
-
-    for post_id, p in sorted(posts_by_id.items(), key=_sort_key):
-        author = (p.get("author") or "").lower()
-        title = (p.get("title") or "").strip().lower()
-        dedup_key = (author, title)
-        if dedup_key in seen_keys and p.get("author") not in DELETED:
-            duplicates += 1
+        if not in_subreddit(c):
             continue
-        seen_keys.add(dedup_key)
+        author = c.get("author")
+        comments_by_id[c.get("id", "")] = (
+            c.get("link_id", "").removeprefix("t3_"), author if is_bot(author) else None, build_comment(c, key))
+        comment_count += 1
+        if comment_count % 50000 == 0:
+            print(f"  {comment_count} comments read...")
 
-        # Sort comments by created_utc
-        post_comments = comments_by_post.get(post_id, [])
-        post_comments.sort(key=lambda c: c.get("created_utc", ""))
+    bots = Counter(p["author"] for p in posts_by_id.values() if is_bot(p.get("author")))
+    comments_by_post: dict[str, list[dict]] = defaultdict(list)
+    orphans = 0
+    for post_id, bot, comment in comments_by_id.values():
+        if post_id not in posts_by_id:
+            orphans += 1
+            continue
+        comments_by_post[post_id].append(comment)
+        if bot:
+            bots[bot] += 1
+    print(f"  {comment_count} comments loaded, {orphans} skipped (no matching post).")
 
-        output.append(build_post(p, post_comments))
+    print("\nBuilding output...")
+    output: list[dict] = []
+    for post_id, p in posts_by_id.items():
+        post_comments = sorted(comments_by_post.get(post_id, []), key=lambda c: c["created_utc"])
+        output.append(build_post(p, post_comments, key))
+    output.sort(key=lambda p: p["created_utc"])
+    duplicates = post_count - len(posts_by_id)
+    duplicate_comments = comment_count - len(comments_by_id)
 
     # Write output
     args.output.parent.mkdir(parents=True, exist_ok=True)
@@ -192,9 +207,12 @@ Examples:
     print(f"\n{'=' * 60}")
     print(f"  Done!")
     print(f"  Posts:              {len(output)}")
-    print(f"  Duplicates skipped: {duplicates}")
+    print(f"  Repeated ids:       {duplicates} posts, {duplicate_comments} comments")
     print(f"  Total comments:     {total_comments}")
-    print(f"  Deleted authors:    {deleted_authors}")
+    print(f"  No author (posts):  {deleted_authors} (deleted accounts and bots)")
+    print(f"  Bots:               {len(bots)} accounts, {bots.total()} items (check for people caught by mistake)")
+    for name, n in sorted(bots.items(), key=lambda b: (-b[1], b[0].lower())):
+        print(f"    {name:<28}{n}")
     if output:
         print(f"  Date range:         {output[0]['created_utc'][:10]} to {output[-1]['created_utc'][:10]}")
     print(f"  Output:             {args.output}")
