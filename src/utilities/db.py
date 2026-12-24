@@ -113,6 +113,9 @@ class ReportWriter:
         self._conn.executescript(REPORT_DOSES_DDL)
         if "finished_at" not in {row[1] for row in self._conn.execute("PRAGMA table_info(extraction_runs)")}:
             self._conn.execute("ALTER TABLE extraction_runs ADD COLUMN finished_at INTEGER")  # a database from before it existed
+        if "negative_reason" not in {row[1] for row in self._conn.execute("PRAGMA table_info(treatment_reports)")}:
+            self._conn.execute("ALTER TABLE treatment_reports ADD COLUMN negative_reason TEXT "
+                               "CHECK (negative_reason IN ('harm', 'no_effect', 'unclear'))")  # likewise; older rows stay NULL
         self._pending = 0
 
         # Every run records what produced it; a key the caller already set is kept as the caller set it.
@@ -142,7 +145,7 @@ class ReportWriter:
 
     def write_one(
         self, post_id: str, drug: str, author: str, sentiment: str, signal: str,
-        side_effects: list[SideEffectReport] | None = None,
+        side_effects: list[SideEffectReport] | None = None, negative_reason: str | None = None,
     ) -> bool:
         """Insert a single result. Returns False if drug is unknown. Auto-commits periodically."""
         drug_id = self._drug_ids.get(drug.lower())
@@ -151,14 +154,15 @@ class ReportWriter:
 
         self._conn.execute(
             "INSERT INTO treatment_reports "
-            "(run_id, post_id, user_id, drug_id, sentiment, signal_strength, side_effects) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?)",
+            "(run_id, post_id, user_id, drug_id, sentiment, signal_strength, side_effects, negative_reason) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
             (
                 self.run_id, post_id, author, drug_id, sentiment, signal,
                 json.dumps([
                     report.model_dump(mode="json")
                     for report in side_effects
                 ]) if side_effects else None,
+                negative_reason,
             ),
         )
         self._pending += 1

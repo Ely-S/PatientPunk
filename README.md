@@ -353,6 +353,9 @@ Classify reads from `canonicalized_mentions.json` if it exists, otherwise falls 
 | `sentiment` | `positive`, `negative`, `mixed`, `neutral` |
 | `signal_strength` | `strong`, `moderate`, `weak`, `n/a` |
 | `side_effects` | JSON objects with `effect` and nullable `severity` |
+| `negative_reason` | `harm`, `no_effect` or `unclear` for a `negative` report; NULL otherwise, and for reports classified before this column existed |
+
+`negative` covers both "it made me worse" and "it did nothing", so don't read it as harm. Use `negative_reason` to tell them apart.
 
 ---
 
