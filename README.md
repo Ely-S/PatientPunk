@@ -152,7 +152,11 @@ uv run python Scrapers/transform_arctic_shift.py \
     --output output/subreddit_posts.json
 ```
 
-Supports `.zst` compressed files. Works with any subreddit — not hardcoded.
+Supports `.zst` compressed files. Works with any subreddit: pass `--subreddit NAME` (default: `covidlonghaulers`).
+
+- **Repeats** are dropped by Reddit id only. A second post with the same author and title is kept, with its comments.
+- **Bots** lose their author, so the import stores them under `deleted`: thread context, never a patient. The run lists the accounts it matched (`is_bot`); check it for people.
+- **`--hash-key-file PATH`** hashes usernames with a secret key (HMAC-SHA-256). Without a key, anyone can hash a known username and find that person. Hashes made with a key do not match databases made without it or with another key. Keep the file outside the repository and the data, and back it up: without it, new data cannot be matched to old. To make one: `umask 077; set -o noclobber; openssl rand -hex 32 > ~/.config/patientpunk/NAME.key`.
 
 
 ### Step 2 — Import into SQLite database
@@ -255,7 +259,7 @@ uv run python src/run_sentiment_pipeline.py --db data/posts.db --output-dir outp
     --drug-file drug_files/78dhf.txt --drug-exclude-file drug_files/4dma-78dhf.txt
 ```
 
-Steps 3a and 3b are independent — run in either order. Both are keyed on `author_hash` (SHA-256 of username).
+Steps 3a and 3b are independent — run in either order. Both are keyed on `author_hash` (SHA-256 of username, or HMAC-SHA-256 if the corpus was converted with a key).
 
 ### Step 3c — Variable extraction *(structured clinical fields)*
 
