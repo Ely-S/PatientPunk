@@ -103,6 +103,16 @@ def test_bots_import_as_context_under_deleted(monkeypatch, tmp_path):
     assert rows == {"t3_p1": (author_hash("ann"), None), "t1_c1": (DELETED_USER_ID, "t3_p1"), "t1_c2": (author_hash("bob"), "t1_c1")}
 
 
+def test_a_repeated_bot_comment_is_counted_once(monkeypatch, tmp_path, capsys):
+    """The bot list counts what was kept: not a repeat, and not a comment whose post is missing."""
+    bot = {"author": "RemindMeBot"}
+    comments = [_comment("c1", "p1", **bot), _comment("c1", "p1", **bot), _comment("c2", "gone", **bot)]
+    _run(monkeypatch, tmp_path, [_post("p1")], comments)
+    printed = capsys.readouterr().out
+    assert "3 comments loaded, 1 skipped" in printed
+    assert "1 accounts, 1 items" in printed
+
+
 def test_text_timestamps_and_numeric_parents_are_repaired(monkeypatch, tmp_path):
     """The archive has both: a text epoch would import as no date, a base-10 parent as no parent."""
     comments = [_comment("jxm0abc", "p1"), _comment("c2", "p1", parent=int("jxm0abc", 36))]

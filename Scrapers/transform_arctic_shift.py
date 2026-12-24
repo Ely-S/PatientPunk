@@ -162,33 +162,35 @@ Examples:
     print(f"  {post_count} posts loaded.")
 
     print(f"\nReading comments from {args.comments}...")
-    comments_by_id: dict[str, dict] = {}
+    # Built as they are read: a large subreddit's raw comments do not fit in memory. Id -> (post id, bot name or None, comment).
+    comments_by_id: dict[str, tuple[str, str | None, dict]] = {}
     comment_count = 0
     for c in open_ndjson(args.comments):
         if not in_subreddit(c):
             continue
-        comments_by_id[c.get("id", "")] = c
+        author = c.get("author")
+        comments_by_id[c.get("id", "")] = (
+            c.get("link_id", "").removeprefix("t3_"), author if is_bot(author) else None, build_comment(c, key))
         comment_count += 1
         if comment_count % 50000 == 0:
             print(f"  {comment_count} comments read...")
 
+    bots = Counter(p["author"] for p in posts_by_id.values() if is_bot(p.get("author")))
     comments_by_post: dict[str, list[dict]] = defaultdict(list)
     orphans = 0
-    for c in comments_by_id.values():
-        post_id = c.get("link_id", "").removeprefix("t3_")
-        if post_id in posts_by_id:
-            comments_by_post[post_id].append(c)
-        else:
+    for post_id, bot, comment in comments_by_id.values():
+        if post_id not in posts_by_id:
             orphans += 1
+            continue
+        comments_by_post[post_id].append(comment)
+        if bot:
+            bots[bot] += 1
     print(f"  {comment_count} comments loaded, {orphans} skipped (no matching post).")
 
     print("\nBuilding output...")
     output: list[dict] = []
-    bots: Counter[str] = Counter()
     for post_id, p in posts_by_id.items():
-        raw_comments = comments_by_post.get(post_id, [])
-        bots.update(item["author"] for item in (p, *raw_comments) if is_bot(item.get("author")))
-        post_comments = sorted((build_comment(c, key) for c in raw_comments), key=lambda c: c["created_utc"])
+        post_comments = sorted(comments_by_post.get(post_id, []), key=lambda c: c["created_utc"])
         output.append(build_post(p, post_comments, key))
     output.sort(key=lambda p: p["created_utc"])
     duplicates = post_count - len(posts_by_id)
