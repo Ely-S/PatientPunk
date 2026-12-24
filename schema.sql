@@ -173,6 +173,26 @@ CREATE VIEW IF NOT EXISTS report_effects_latest_all AS
 CREATE VIEW IF NOT EXISTS report_effects_latest AS
     SELECT * FROM report_effects_latest_all WHERE after_stopping IS NOT 1;
 
+-- One label of a study's codebook that a post's author reports or denies about themselves, with their
+-- words. Written by src/run_labels_pipeline.py, which records every post it read in post_runs; the
+-- codebook's labels and hash are in extraction_runs.config.
+CREATE TABLE post_labels (
+    run_id  INTEGER NOT NULL REFERENCES extraction_runs(run_id),
+    post_id TEXT NOT NULL REFERENCES posts(post_id),
+    label   TEXT NOT NULL,
+    stance  TEXT NOT NULL CHECK (stance IN ('reports', 'denies')),
+    quote   TEXT NOT NULL,
+    PRIMARY KEY (run_id, post_id, label)
+);
+
+-- Each post's labels from its newest labelling run; none when that run found nothing.
+CREATE VIEW IF NOT EXISTS post_labels_latest AS
+    SELECT l.* FROM post_labels l
+    WHERE l.run_id = (
+        SELECT MAX(pr.run_id) FROM post_runs pr JOIN extraction_runs r ON r.run_id = pr.run_id
+        WHERE pr.post_id = l.post_id AND r.extraction_type = 'post_labels'
+    );
+
 -- Each user's profile from their newest demographics run; rows from CSV loads never count.
 CREATE VIEW IF NOT EXISTS user_profiles_latest AS
     SELECT up.* FROM user_profiles up

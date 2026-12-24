@@ -186,6 +186,7 @@ class TestPopulateDbEndToEnd:
             "conditions",
             "demographic_claims",
             "extraction_runs",
+            "post_labels",
             "post_runs",
             "posts",
             "report_doses",
