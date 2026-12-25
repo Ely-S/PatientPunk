@@ -38,6 +38,7 @@ class PipelineConfig:
     max_upstream_chars: int | None = None  # None = unlimited; truncate upstream comment text to N chars
     max_upstream_depth: int | None = 1  # reply hops that inherit the drug from a parent naming it; None = unlimited
     workers: int = 20                      # ThreadPoolExecutor workers; 1 = sequential
+    personal_use_only: bool = False        # Store only reports whose author took the drug themselves, whatever the signal
     drug: str | None = None                # If set, extract + canonicalize + classify operate on this drug and its synonyms only
     drug_aliases: list[str] | None = None  # If set, use as the alias list directly and skip LLM alias lookup
     drug_excluded_aliases: list[str] | None = None  # Longer compounds that must not count as target mentions
@@ -62,6 +63,7 @@ logging.getLogger("anthropic").setLevel(logging.WARNING)
 #   OPENROUTER_API_KEY set → openrouter (default models: anthropic/claude-*)
 #   ANTHROPIC_API_KEY set  → anthropic  (default models: claude-*-20251001)
 #   LLM_PROVIDER=...       → explicit override
+#   LLM_PROVIDER=codex     → the codex command on a ChatGPT subscription, no API key (see codex_client.py)
 #
 # Override models in .env:
 #   MODEL_FAST=google/gemini-2.0-flash
@@ -74,8 +76,8 @@ _has_anthropic = os.environ.get("ANTHROPIC_API_KEY", "") not in _PLACEHOLDER_KEY
 
 # Auto-detect provider from available keys, or use explicit override
 _explicit_provider = os.environ.get("LLM_PROVIDER", "").strip().lower() or None
-if _explicit_provider and _explicit_provider not in ("openrouter", "anthropic"):
-    sys.exit(f"Unsupported LLM_PROVIDER={_explicit_provider!r} (expected 'openrouter' or 'anthropic')")
+if _explicit_provider and _explicit_provider not in ("openrouter", "anthropic", "codex"):
+    sys.exit(f"Unsupported LLM_PROVIDER={_explicit_provider!r} (expected 'openrouter', 'anthropic' or 'codex')")
 if _explicit_provider:
     LLM_PROVIDER = _explicit_provider
 elif _has_openrouter:
@@ -89,6 +91,9 @@ if LLM_PROVIDER == "openrouter":
     _DEFAULT_FAST = "anthropic/claude-haiku-4.5"
     _DEFAULT_STRONG = "anthropic/claude-sonnet-4.6"
     _API_BASE = "https://openrouter.ai/api"
+elif LLM_PROVIDER == "codex":
+    _DEFAULT_FAST = _DEFAULT_STRONG = "gpt-6-luna"
+    _API_BASE = None
 else:
     _DEFAULT_FAST = "claude-haiku-4-5-20251001"
     _DEFAULT_STRONG = "claude-sonnet-4-6"
@@ -161,8 +166,10 @@ def git_is_dirty() -> bool | None:
 #
 # Set LLM_REASONING=1 to use the model/provider's default reasoning behavior.
 _REASONING_OFF = os.environ.get("LLM_REASONING", "").strip().lower() not in ("1", "true", "yes")
-# Only OpenRouter's reasoning is controlled here; other providers are "not_applicable".
-LLM_REASONING_MODE = "not_applicable" if LLM_PROVIDER != "openrouter" else "disabled" if _REASONING_OFF else "provider_default"
+CODEX_EFFORT = os.environ.get("CODEX_EFFORT", "").strip().lower() or "medium"
+# Reasoning is controlled here for OpenRouter and Codex only; other providers are "not_applicable".
+LLM_REASONING_MODE = (CODEX_EFFORT if LLM_PROVIDER == "codex" else "not_applicable" if LLM_PROVIDER != "openrouter"
+                      else "disabled" if _REASONING_OFF else "provider_default")
 # OpenRouter serves a model from many upstream providers, at different precisions, and by default
 # picks one per request, so the same prompt can get different answers. LLM_PROVIDER_ORDER=together
 # (comma-separated) sends every request to those providers only; a run stops rather than fall back.
@@ -244,7 +251,14 @@ def get_client() -> anthropic.Anthropic:
     Key selection is tied to the provider:
       openrouter → requires OPENROUTER_API_KEY
       anthropic  → requires ANTHROPIC_API_KEY
+      codex      → requires `codex login` with a ChatGPT account
     """
+    if LLM_PROVIDER == "codex":
+        from utilities.codex_client import codex_client
+        client, version = codex_client(CODEX_EFFORT)
+        log.info(f"LLM provider: codex ({version}) | fast: {MODEL_FAST} | strong: {MODEL_STRONG} | effort: {CODEX_EFFORT}")
+        return client
+
     if LLM_PROVIDER == "openrouter":
         api_key = os.environ.get("OPENROUTER_API_KEY", "")
         key_name = "OPENROUTER_API_KEY"
@@ -395,7 +409,7 @@ def llm_call(
 
     def _cached_request(budget: int) -> str:
         return cached_completion(
-            provider=LLM_PROVIDER + "".join(f"+{p.replace('/', '_')}" for p in LLM_PROVIDER_ORDER),
+            provider=(f"codex-{CODEX_EFFORT}" if LLM_PROVIDER == "codex" else LLM_PROVIDER) + "".join(f"+{p.replace('/', '_')}" for p in LLM_PROVIDER_ORDER),
             model=model,
             system=system,
             prompt=prompt,

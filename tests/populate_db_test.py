@@ -186,6 +186,7 @@ class TestPopulateDbEndToEnd:
             "conditions",
             "demographic_claims",
             "extraction_runs",
+            "post_labels",
             "post_runs",
             "posts",
             "report_doses",
@@ -303,3 +304,10 @@ class TestPopulateDbEndToEnd:
             "SELECT tr.post_id, d.low, d.high, d.unit, d.outcome FROM report_doses d "
             "JOIN treatment_reports tr ON tr.report_id = d.report_id"
         ).fetchall() == [("UseOnly", 20.0, 20.0, "mg", "unclear")]
+
+        # --personal-use-only: an outcome without the author's own use ("I love it" is answered so here) isn't stored.
+        only = db.path.parent / "personal"
+        only.mkdir()
+        run_pipeline(PipelineConfig(client=FakeAnthropic(), output_dir=only, db_path=db.path, reclassify=True, personal_use_only=True))
+        latest = "SELECT post_id FROM treatment_reports WHERE run_id = (SELECT MAX(run_id) FROM treatment_reports)"
+        assert db.conn.execute(latest).fetchall() == [("UseOnly",)]

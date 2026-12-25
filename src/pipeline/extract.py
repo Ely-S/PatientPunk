@@ -62,7 +62,7 @@ def extract_batch(client, texts: list[str], _depth: int = 0) -> list[list[str]]:
     try:
         results = parse_json_array(raw)
     except LLMParseError as e:
-        log.warning(f"Parse failed: {e}")
+        log.warning(f"Parse failed: {type(e).__name__}")  # not the message: it can quote a post
         results = []
 
     if len(results) == len(texts):

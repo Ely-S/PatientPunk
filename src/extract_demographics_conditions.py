@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Extract self-reported demographics and conditions one post at a time from SQLite posts.
 
-Each post goes to the model alone and its checked answers are stored with the words they came from:
+Each post goes to the model alone, or in a batch with --batch-size, and its checked answers are stored with the words they came from:
 demographic claims in demographic_claims, and each condition the author states, with its severity,
 as an observation in conditions (#220). post_runs records every post a run read. resolve_profiles
 then turns each user's claims into one user_profiles row in code (#206); conditions_latest has one
@@ -15,7 +15,7 @@ import time
 from collections.abc import Callable, Iterable, Iterator
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from contextlib import closing
-from itertools import groupby, islice
+from itertools import batched, groupby, islice
 from operator import itemgetter
 from pathlib import Path
 
@@ -25,7 +25,8 @@ from import_posts import DELETED_USER_ID
 from patientpunk._utils import LLMContentFilteredError, LLMResponseError, clean_text, wrap_untrusted_text
 from patientpunk.conditions import canonical_condition
 from patientpunk.db import apply_schema, register_run
-from prompts.demographic_prompt import POST_DEMOGRAPHICS_PROMPT
+from pipeline.report_context import response_items
+from prompts.demographic_prompt import BATCH_DEMOGRAPHICS_PROMPT, POST_DEMOGRAPHICS_PROMPT
 from resolve_demographics import resolve_profiles, stated_age
 from utilities import (
     LLM_PROVIDER,
@@ -232,6 +233,48 @@ def read_post(client, text: str) -> tuple[dict, list | None] | object:
         return BLOCKED
 
 
+_NON_ALNUM = re.compile(r"[\W_]+")
+
+
+def _own_quotes(claims: dict, conditions: list | None, text: str) -> tuple[dict, list | None]:
+    """What is backed by words of this post. In a batch, a quote from another item would give its author
+    someone else's age or illness."""
+    own = _NON_ALNUM.sub("", text.lower())
+
+    def mine(evidence: str) -> bool:
+        quote = _NON_ALNUM.sub("", evidence.lower())
+        return bool(quote) and quote in own
+
+    return ({field: claim for field, claim in claims.items() if mine(claim[1])},
+            None if conditions is None else [c for c in conditions if mine(c[3])])
+
+
+def read_posts(client, texts: list[str]) -> list[tuple[dict, list | None] | object | None]:
+    """read_post for each text, in one call. A reply that can't be used splits the batch, so a post the
+    model can't read costs only itself; None stands for one that failed alone."""
+    if len(texts) == 1:
+        try:
+            return [read_post(client, texts[0])]
+        except (LLMParseError, LLMResponseError):
+            return [None]
+
+    def parse(raw: str) -> list:
+        items = response_items(raw, list(range(len(texts)))).values()
+        if any(item.keys().isdisjoint((*CLAIM_FIELDS, "conditions")) for item in items):
+            raise LLMParseError("Expected demographics objects")
+        return [_own_quotes(parse_claims(item, text), parse_conditions(item, text), text)
+                for item, text in zip(items, texts)]
+
+    prompt = BATCH_DEMOGRAPHICS_PROMPT + "\n\n".join(
+        f"item_id {i}\n{wrap_untrusted_text(text)}" for i, text in enumerate(texts))
+    try:
+        return parse(llm_call(client, prompt, model=MODEL_FAST, max_tokens=MAX_REPLY_TOKENS * len(texts), validate=parse))
+    except (LLMParseError, LLMResponseError) as e:
+        log.info("Unusable reply for a batch of %d (%s); splitting", len(texts), type(e).__name__)
+        mid = len(texts) // 2
+        return read_posts(client, texts[:mid]) + read_posts(client, texts[mid:])
+
+
 # ── Running ──────────────────────────────────────────────────────────────────
 
 def _in_parallel(client, jobs: Iterable[tuple], read: Callable) -> Iterator[tuple[tuple, object | None]]:
@@ -298,7 +341,7 @@ UNREAD_POSTS = (
     "  SELECT 1 FROM demographics_post_runs pr WHERE pr.post_id = p.post_id AND pr.run_id >= ?)")
 
 
-def _read_posts(client, conn, reader, run_id: int, since: int, limit: int, counts: dict) -> list[str]:
+def _read_posts(client, conn, reader, run_id: int, since: int, limit: int, counts: dict, batch_size: int = 1) -> list[str]:
     """Read each unread post and store its claims. A successful read gets a post_runs row; a failed
     one doesn't, so the next run reads it again. Returns the users read."""
     rows = reader.execute(
@@ -334,7 +377,16 @@ def _read_posts(client, conn, reader, run_id: int, since: int, limit: int, count
                 else:
                     record(user_id, post_id, {}, [])  # nothing to read: recorded as read without a model call
 
-    for n, ((user_id, post_id), reply) in enumerate(_in_parallel(client, jobs(), read_post), start=1):
+    def replies():
+        """(key, result) per post, from calls of ``batch_size`` posts."""
+        if batch_size == 1:
+            yield from _in_parallel(client, jobs(), read_post)
+            return
+        calls = (tuple(zip(*batch)) for batch in batched(jobs(), batch_size))  # ((key, ...), (text, ...))
+        for keys, results in _in_parallel(client, ((keys, list(texts)) for keys, texts in calls), read_posts):
+            yield from zip(keys, results or [None] * len(keys))
+
+    for n, ((user_id, post_id), reply) in enumerate(replies(), start=1):
         if reply is None:
             counts["posts_failed"] += 1
         elif reply is BLOCKED:
@@ -358,7 +410,8 @@ def _users_with_unread_posts(conn, since: int) -> set[str]:
     return {u for (u,) in conn.execute(f"SELECT DISTINCT p.user_id {UNREAD_POSTS}", (DELETED_USER_ID, since))}
 
 
-def run_demographics(db_path: Path, *, limit: int = 0, reread: bool = False, dry_run: bool = False) -> dict:
+def run_demographics(db_path: Path, *, limit: int = 0, reread: bool = False, dry_run: bool = False,
+                     batch_size: int = 1) -> dict:
     """Read new posts (every post with ``reread``) into claims and condition observations, and resolve
     profiles. ``limit`` caps the number of users read. Returns the run's counts, or with
     ``dry_run`` only what it would send (_plan), with no model call and no run recorded."""
@@ -398,6 +451,7 @@ def run_demographics(db_path: Path, *, limit: int = 0, reread: bool = False, dry
             "reads_conditions": True,
             "temperatures": TEMPERATURES,
             "workers": MAX_IN_FLIGHT,
+            "batch_size": batch_size,
         }, commit_hash=get_git_commit())
         if reread:
             since = run_id
@@ -405,7 +459,7 @@ def run_demographics(db_path: Path, *, limit: int = 0, reread: bool = False, dry
                  _plan(conn, since, limit))
         counts = {"posts_read": 0, "posts_failed": 0, "posts_blocked": 0, "claims": 0, "conditions": 0}
 
-        read_users = _read_posts(client, conn, reader, run_id, since, limit, counts)
+        read_users = _read_posts(client, conn, reader, run_id, since, limit, counts, batch_size)
         # Resolution recomputes from all claims, so it also finishes a run that stopped before here.
         # Users with unread posts keep their previous profile until all their posts are read.
         failed_users = _users_with_unread_posts(conn, since)
@@ -428,14 +482,19 @@ def main():
     parser.add_argument("--reread", action="store_true",
                         help="Read every post again, for example after a prompt change")
     parser.add_argument("--dry-run", action="store_true",
-                        help="Print how many posts (one model call each), users and approximate input tokens a run would "
+                        help="Print how many posts (one model call per --batch-size of them), users and approximate input tokens a run would "
                              "send, then exit without calling the model")
+    parser.add_argument("--batch-size", type=int, default=1,
+                        help="Posts per model call (default 1). More is cheaper where every call has a fixed overhead")
     args = parser.parse_args()
+    if args.batch_size < 1:
+        parser.error("--batch-size must be at least 1")
     if args.limit < 0:
         parser.error("--limit must be nonnegative")
     if args.reread and args.limit:
         parser.error("--reread reads every post; it can't be combined with --limit")
-    plan = run_demographics(args.db, limit=args.limit, reread=args.reread, dry_run=args.dry_run)
+    plan = run_demographics(args.db, limit=args.limit, reread=args.reread, dry_run=args.dry_run,
+                            batch_size=args.batch_size)
     if args.dry_run:
         print(plan)
 

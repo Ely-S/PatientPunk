@@ -22,7 +22,7 @@ sys.path.insert(0, str(Path(__file__).parent))
 
 from pipeline.effects import run_effects_extraction  # noqa: E402
 from pipeline.report_context import add_step_arguments, read_list_file, step_kwargs  # noqa: E402
-from prompts.effects_config import DOMAINS  # noqa: E402
+from prompts.effects_config import DOMAINS, domain_name  # noqa: E402
 from utilities import get_client, log  # noqa: E402
 
 
@@ -30,11 +30,12 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Extract stated effects per treatment report")
     add_step_arguments(parser)
     parser.add_argument("--domains-file", type=str, default=None,
-                        help="Text file of effect domains, one per line (default: the built-in list)")
+                        help='Text file of effect domains, one per line, each optionally "name | what belongs here" '
+                             "(default: the built-in list)")
     args = parser.parse_args()
     options = step_kwargs(parser, args)  # list-file errors surface before a client is built
     domains = read_list_file(parser, args, "domains_file") or DOMAINS
-    if "overall" not in {d.lower() for d in domains}:
+    if "overall" not in {domain_name(d).lower() for d in domains}:
         parser.error('--domains-file must include "overall": the prompt files a verdict that names no symptom under it')
 
     summary = run_effects_extraction(get_client(), Path(args.db), args.drug, domains=domains, **options)
@@ -43,7 +44,7 @@ def main() -> None:
         f"{summary.rows} effect rows, {summary.failed} failed, {summary.dropped} objects dropped, "
         f"{summary.alias_label_drops} alias labels dropped, {summary.other_compound_relabels} relabelled other compound, "
         f"{summary.rewrites} values rewritten, "
-        f"{summary.quote_drops} quotes not in report, {summary.dose_link_drops} dose links dropped"
+        f"quotes not in report or too short {summary.quote_drops or 0}, {summary.dose_link_drops} dose links dropped"
     )
 
 
