@@ -25,6 +25,7 @@ from utilities.db import ReportWriter, open_db, post_text
 
 DEFAULT_PARENT_CHARS = 1500      # of the post being replied to, sent as context
 DEFAULT_SOLO_ABOVE_CHARS = 3000  # reports longer than this go one per call
+SINGLE_TRIES = 3                 # a report on its own has no smaller batch to fall back on
 _WS = re.compile(r"\s+")
 
 
@@ -187,16 +188,20 @@ def response_items(raw: str, expected_ids: list[int]) -> dict[int, dict]:
 
 
 def extract_with_split(
-    client, batch: list[ReportContext], step: Step, model: str, call: Callable[..., str]
+    client, batch: list[ReportContext], step: Step, model: str, call: Callable[..., str], tries: int = SINGLE_TRIES
 ) -> tuple[dict[int, Any], int]:
-    """Values per report_id and the dropped count for one batch; a malformed reply splits it, a malformed single is skipped."""
+    """Values per report_id and the dropped count for one batch; a malformed reply splits it, and a single is asked
+    SINGLE_TRIES times before it is skipped."""
+    ids = list(range(len(batch)))
     try:
-        raw = call(client, step.payload_fn(batch), model=model, system=step.system,
-                   max_tokens=step.tokens_per_item * len(batch))
-        per_item, dropped = step.parse_fn(raw, list(range(len(batch))))
+        raw = call(client, step.payload_fn(batch), model=model, system=step.system, max_tokens=step.tokens_per_item * len(batch),
+                   validate=lambda reply: response_items(reply, ids))  # so a malformed reply is never cached
+        per_item, dropped = step.parse_fn(raw, ids)
         return {batch[i].report_id: value for i, value in per_item.items()}, dropped
     except (LLMParseError, LLMContentFilteredError) as e:  # one blocked item must not lose the rest of its batch
         if len(batch) == 1:
+            if tries > 1 and isinstance(e, LLMParseError):
+                return extract_with_split(client, batch, step, model, call, tries - 1)
             log.warning(f"Skipping report {batch[0].report_id}: {type(e).__name__}")  # not the message: it can quote a post
             return {}, 0
         log.warning(f"Unusable reply for a batch of {len(batch)}; splitting. {type(e).__name__}")

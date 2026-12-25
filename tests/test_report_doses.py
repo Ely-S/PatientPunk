@@ -94,7 +94,7 @@ def test_run_writes_one_row_per_dose_and_the_latest_view_follows_the_newest_run(
     payloads: list[dict] = []
     respond = {"fn": lambda items: []}
 
-    def stub_llm(client, prompt, model=None, system=None, max_tokens=0) -> str:  # stands in for the model call
+    def stub_llm(client, prompt, model=None, system=None, max_tokens=0, validate=None) -> str:  # stands in for the model call
         payloads.append(json.loads(prompt))
         return json.dumps(respond["fn"](payloads[-1]["items"]))
 
