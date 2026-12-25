@@ -18,7 +18,9 @@ from authors import DRUGS, effect_domains
 
 ROOT = Path(__file__).resolve().parents[2]
 BATCH = "20"
-LABEL_EFFORT, LABEL_BATCH, LABEL_PASSES = "high", "5", "2"  # medium effort gets too many labels wrong; one pass, or more posts per call, misses more
+# Medium effort gets too many labels wrong, and one pass misses many. Seven posts per call is Eli's compromise between cost
+# and missed labels: 5 found more than 10 in tuning, and 7 itself was not compared.
+LABEL_EFFORT, LABEL_BATCH, LABEL_PASSES = "high", "7", "2"
 EXTRACTION_MODEL = "gpt-6-luna"
 EFFECTS_MODEL, EFFECTS_EFFORT, EFFECTS_BATCH = "gpt-6.1-terra", "medium", "10"  # gpt-6-luna misses a quarter of the drug effects
 
