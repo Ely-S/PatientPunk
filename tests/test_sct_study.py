@@ -432,6 +432,11 @@ def test_pilot_corpus_keeps_only_the_pilot_and_its_context(tmp_path, monkeypatch
     with sqlite3.connect(db) as conn:
         assert conn.execute("SELECT COUNT(*) FROM posts").fetchone() == (600,)  # the corpus itself is untouched
 
+    pilot.corpus(db, reading, tmp_path / "pilot_2", after=(out,), size=10)  # a fresh sample after a prompt changed
+    second = json.loads((tmp_path / "pilot_2" / "design.json").read_text())
+    assert not pilot.pilot_authors(tmp_path / "pilot_2") & (users | {"u0"})
+    assert len(second["pool"]) == 20 and second["seed"] != design["seed"]
+
 
 GROUPS = {HAS: "status", SUSPECTS: "status", NOT: "status", "daydreams": "daydreaming", "loses jobs": "daily impact"}
 

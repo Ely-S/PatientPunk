@@ -151,7 +151,8 @@ def code_prompt(groups: dict[str, str], book: list[dict], whole_author: bool) ->
     symptoms = (*CDS_GROUPS, "other symptom")
     names = "\n".join(f"- {d}: also {', '.join((ROOT / 'drug_files' / f'{d}.txt').read_text().split()[1:])}" for d in DRUGS)
     unit = ("Below is everything one author wrote, oldest first. Give ONE answer for the author. For status use their latest statement."
-            " For each drug, combine all their reports.") if whole_author else "Judge each item alone. For a short reply, use the post it answers to see what it means."
+            " For each drug, combine all their reports.") if whole_author else ("Judge each item alone. For a short reply, use the post it answers to see what it means: \"same here\" or \"this is me\""
+                                                               " reports everything that post's author says of themselves, but agreeing with one part, or having \"similar issues\", only what is named.")
     return f"""You are a meticulous human-style coder checking health posts from r/SCT against a codebook. Read slowly; your answers are the
 reference another system is scored against, so be literal and careful, and neither generous nor strict. {UNTRUSTED}
 {unit}
@@ -168,11 +169,15 @@ people, or problems a drug (or stopping one) caused.
 4. took: each of these three drugs the author says they have taken, with what it did for their CDS SYMPTOMS.
 {names}
    CDS symptoms here are ONLY these, plus "it helped my SCT/CDS" said of the condition itself: {", ".join(l["name"] for l in book if l["group"] in CDS_GROUPS)}.
-   Mood, anxiety, focus, motivation, "brain fog" as a bare term and side effects are not CDS symptoms.
+   Mood, anxiety, focus, motivation and "brain fog" as a bare term are not CDS symptoms, nor is a side effect that is not on that list.
+   If the drug brought on or increased a symptom that is on the list (it made them sleepy, tired or slow), that symptom got worse.
+   A verdict that names neither a listed symptom nor SCT/CDS ("it did nothing for me", "it helped a lot") is "no CDS symptom".
    Dexmethylphenidate (Focalin) is a different drug and is not listed.
    Use exactly one of:
 {chr(10).join(f'   - "{k}": {v}' for k, v in RESULTS.items())}
-   "improved" means at least one CDS symptom got better and none got worse; one that helped at one time or dose and not another is "mixed".
+   More energy is an improvement in low energy. A side effect that went away is not an improvement.
+   "improved" means at least one CDS symptom got better and none got worse, even if another did not change; one that helped at one time or dose and not another, or stopped helping, is "mixed".
+   When a CDS symptom changed but the author is unsure what did it, use "not credited".
 
 Reply with only a JSON object: {{"items": [{{"item": 0, "status": "...", "symptoms": [], "themes": [], "took": {{"drug": "result"}}}}{"" if whole_author else ", ...one per item, in order"}]}}"""
 

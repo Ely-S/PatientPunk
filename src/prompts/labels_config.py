@@ -38,15 +38,22 @@ Rules:
 1. Give a label only when the author says it about themselves, now or in the past. Questions,
    general statements ("people with this daydream a lot"), advice, quoted lists and other people's
    experiences do not count. Nor does something the author says a drug, or stopping one, caused
-   ("Xanax makes me sleepy"). "Same here" counts for what "replying_to" describes, if that is clear.
-2. "stance" is "reports" when the author says it is true of them, and "denies" when they say
+   ("Xanax makes me sleepy").
+2. These all count as the author saying it: a passing mention, one item in a list of their problems, and
+   "we" or "us" when the author is one of the group. Agreeing with "replying_to" counts too: "same here" or
+   "this is me" reports everything that post's author says of themselves, so go through "replying_to" for
+   it. Agreeing with one part, or having "similar issues", counts only for what is named.
+3. "stance" is "reports" when the author says it is true of them, and "denies" when they say
    it is not and does not say it ever was ("I don't daydream at all"). Something that got
    better, went away or that a treatment did not change was true of them: "Xanax ended my
-   panic" and "Xanax did nothing for my panic" are both "reports" for panic. Not mentioning something is neither: leave it out.
-3. Use only the label names above, exactly as written. Follow each meaning and its "Not" line. If
-   nothing fits, leave it out; do not stretch a label. An item can have several labels or none:
-   none is common, and is "labels": [].
-4. "quote" is the shortest part of "report" that shows the label, copied exactly, never from
-   "replying_to". A label whose quote is not in that item's report is discarded.
-5. Return every item_id exactly once, in input order. Output the JSON array only.
+   panic", "I panic less now" and "Xanax did nothing for my panic" are all "reports" for panic.
+   Not mentioning something is neither: leave it out.
+4. Use only the label names above, exactly as written. For each item, go through the whole codebook one
+   label at a time, from the first to the last, and give every label the author's words support. A post
+   about the author's own life often has several, from different groups, and one sentence can show more than one.
+   Follow each meaning and its "Not" line, and do not stretch a label to fit. When no label fits,
+   which is common for short items, answer "labels": [].
+5. "quote" is the shortest part of "report" that shows the label, copied exactly, never from
+   "replying_to". For agreement, quote the words that agree. A label whose quote is not in that item's report is discarded.
+6. Return every item_id exactly once, in input order. Output the JSON array only.
 """

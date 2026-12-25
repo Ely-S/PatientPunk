@@ -12,9 +12,9 @@ import hashlib
 import re
 import sqlite3
 import tomllib
-from collections import Counter
+from collections import Counter, defaultdict
 from contextlib import closing
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 from import_posts import DELETED_USER_ID
@@ -101,29 +101,40 @@ def own_labels(labels: list[tuple[str, str, str]], text: str) -> list[tuple[str,
 
 
 def run_labels(client, db_path: Path, codebook: Path, *, model: str = MODEL_FAST, workers: int = 8, batch_size: int = 20,
-               limit: int | None = None, call=None) -> tuple[StepSummary, int]:
-    """Label every post; returns the run's summary and how many labels were dropped for a quote not in the post."""
+               limit: int | None = None, passes: int = 1, call=None) -> tuple[StepSummary, int]:
+    """Label every post; returns the run's summary and how many labels were dropped for a quote not in the post.
+
+    With several ``passes`` every post is read that many times, each time beside other posts, and gets every label any
+    pass found. A post that one pass could not read is not recorded as read."""
     labels = load_codebook(codebook)
     names = frozenset(label["name"] for label in labels)
     with closing(open_db(db_path)) as conn:
         apply_schema(conn)
         posts = load_posts(conn)[:limit]
     quote_drops = 0
+    earlier: dict[str, list[list[tuple[str, str, str]]]] = defaultdict(list)  # post -> what each finished pass found
 
     def write(writer: ReportWriter, post: Post, found: list[tuple[str, str, str]]) -> int:
         nonlocal quote_drops
+        earlier[post.report_id].append(found)
+        if len(earlier[post.report_id]) < passes:
+            return 0
+        found = [label for one in earlier[post.report_id] for label in one]
         kept = own_labels(found, post.text)
         quote_drops += len({name for name, _, _ in found}) - len(kept)
         return writer.write_labels(post.report_id, kept)
 
     step = Step(system=labels_system_prompt(labels), payload_fn=serialize_batch, write_fn=write,
                 parse_fn=lambda raw, ids: parse_labels(raw, ids, names), tokens_per_item=TOKENS_PER_ITEM)
-    config = {"model": model, "batch_size": batch_size, "limit": limit, "parent_chars": DEFAULT_PARENT_CHARS,
+    config = {"model": model, "batch_size": batch_size, "passes": passes, "limit": limit, "parent_chars": DEFAULT_PARENT_CHARS,
               "solo_above_chars": DEFAULT_SOLO_ABOVE_CHARS, "labels": {label["name"]: label["group"] for label in labels},
               "codebook_sha256": hashlib.sha256(codebook.read_bytes()).hexdigest(),
               "prompt_sha256": hashlib.sha256(step.system.encode()).hexdigest()}
     log.info(f"{len(posts)} posts, {len(labels)} labels; model {model}")
     with ReportWriter(db_path, config, get_git_commit(), extraction_type="post_labels") as writer:
-        summary = run_batches(writer, client, make_batches(posts, batch_size, DEFAULT_SOLO_ABOVE_CHARS), step, model,
-                              workers, call or llm_call)
-    return summary, quote_drops
+        for n in range(passes):
+            again = sorted(posts, key=lambda p: hashlib.sha256(f"{n or ''}{p.report_id}".encode()).hexdigest())
+            summary = run_batches(writer, client, make_batches(again, batch_size, DEFAULT_SOLO_ABOVE_CHARS), step, model,
+                                  workers, call or llm_call)
+    read = sum(len(found) == passes for found in earlier.values())
+    return replace(summary, reports=read, failed=len(posts) - read), quote_drops

@@ -107,6 +107,7 @@ def folder(tmp_path):
         conn.executemany("INSERT INTO post_runs VALUES (1, ?)", [(f"p{i}",) for i in range(200)])
         conn.execute("INSERT INTO post_labels VALUES (1, 'p5', 'daydreams', 'reports', 'x')")
     (tmp_path / "weights.json").write_text(json.dumps({"weights": {f"p{i}": 1 for i in range(0, 200, 2)}, "random": [], "audit": []}))
+    (tmp_path / "design.json").write_text('{"seed": 1}')
     return tmp_path
 
 
@@ -133,7 +134,8 @@ def test_extraction_ends_by_checking_everything_was_read(folder, monkeypatch, tm
     monkeypatch.setattr(sys, "argv", arguments)
     with pytest.raises(SystemExit, match="3 posts unread"):
         run_extraction.main()
-    assert len(ran) == 8 and all(env["MODEL_FAST"] == env["MODEL_STRONG"] == run_extraction.EXTRACTION_MODEL for env in ran)
+    assert len(ran) == 8 and [env["MODEL_FAST"] for env in ran] == [run_extraction.EXTRACTION_MODEL] * 2 + [run_extraction.EXTRACTION_MODEL, run_extraction.EFFECTS_MODEL] * 3
+    assert all(env["MODEL_FAST"] == env["MODEL_STRONG"] for env in ran)
     monkeypatch.setattr(sys, "argv", [*arguments, "--only", "labels"])
     run_extraction.main()  # part of a run can't be complete
     assert len(ran) == 9

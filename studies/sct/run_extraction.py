@@ -18,17 +18,19 @@ from authors import DRUGS, effect_domains
 
 ROOT = Path(__file__).resolve().parents[2]
 BATCH = "20"
+LABEL_BATCH, LABEL_PASSES = "10", "2"  # with 43 labels one pass misses many, and what it misses changes from pass to pass
 EXTRACTION_MODEL = "gpt-6-luna"
+EFFECTS_MODEL, EFFECTS_EFFORT, EFFECTS_BATCH = "gpt-6.1-terra", "medium", "10"  # gpt-6-luna misses a quarter of the drug effects
 
 
 def commands(db: Path, codebook: Path, work: Path) -> list[tuple[str, list[str]]]:
     steps = [("demographics", ["src/extract_demographics_conditions.py", "--db", db, "--batch-size", BATCH]),
-             ("labels", ["src/run_labels_pipeline.py", "--db", db, "--codebook", codebook, "--batch-size", BATCH])]
+             ("labels", ["src/run_labels_pipeline.py", "--db", db, "--codebook", codebook, "--batch-size", LABEL_BATCH, "--passes", LABEL_PASSES])]
     for drug in DRUGS:
         exclude = ["--drug-exclude-file", "drug_files/dexmethylphenidate.txt"] if drug == "methylphenidate" else []
         steps.append((f"{drug} reports", ["src/run_sentiment_pipeline.py", "--db", db, "--output-dir", work / drug,
                                           "--drug-file", f"drug_files/{drug}.txt", *exclude, "--personal-use-only", "--workers", "8"]))
-        steps.append((f"{drug} effects", ["src/run_effects_pipeline.py", "--db", db, "--drug", drug, "--batch-size", BATCH,
+        steps.append((f"{drug} effects", ["src/run_effects_pipeline.py", "--db", db, "--drug", drug, "--batch-size", EFFECTS_BATCH,
                                           "--domains-file", work / "effect_domains.txt"]))
     return steps
 
@@ -43,14 +45,15 @@ def main() -> None:
     db, codebook, work = (p.resolve() for p in (args.db, args.codebook, args.work))
     work.mkdir(parents=True, exist_ok=True)
     (work / "effect_domains.txt").write_text(effect_domains(codebook), encoding="utf-8")
-    env = os.environ | {"LLM_PROVIDER": "codex", "MODEL_FAST": EXTRACTION_MODEL, "MODEL_STRONG": EXTRACTION_MODEL, "CODEX_EFFORT": "medium",
+    env = os.environ | {"LLM_PROVIDER": "codex", "MODEL_FAST": EXTRACTION_MODEL, "MODEL_STRONG": EXTRACTION_MODEL, "CODEX_EFFORT": "high",
                         "LLM_CACHE": "1", "LLM_CACHE_DIR": str(work / "cache")}
     for name, command in commands(db, codebook, work):
         if args.only and not any(part in name for part in args.only):
             continue
         started = time.time()
+        step_env = env | ({"MODEL_FAST": EFFECTS_MODEL, "MODEL_STRONG": EFFECTS_MODEL, "CODEX_EFFORT": EFFECTS_EFFORT} if "effects" in name else {})
         with open(work / f"{name.replace(' ', '_')}.log", "a", encoding="utf-8") as log:
-            code = subprocess.run([sys.executable, *map(str, command)], cwd=ROOT, env=env, stdout=log, stderr=log).returncode
+            code = subprocess.run([sys.executable, *map(str, command)], cwd=ROOT, env=step_env, stdout=log, stderr=log).returncode
         print(f"{name}: {'done' if code == 0 else f'FAILED ({code}), see {log.name}'} in {time.time() - started:.0f}s", flush=True)
         if code:
             sys.exit(code)

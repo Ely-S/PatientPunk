@@ -29,11 +29,12 @@ def main() -> None:
     parser.add_argument("--codebook", required=True, type=Path, help="TOML file of [[label]] tables")
     parser.add_argument("--model", default=MODEL_FAST)
     parser.add_argument("--batch-size", type=int, default=20, help="Posts per call (default 20)")
+    parser.add_argument("--passes", type=int, default=1, help="Times to read each post, keeping every label found (default 1)")
     parser.add_argument("--workers", type=int, default=8)
     parser.add_argument("--limit", type=int, default=None, help="Label only the first N posts")
     args = parser.parse_args()
     s, quote_drops = run_labels(get_client(), args.db, args.codebook, model=args.model, workers=args.workers,
-                                batch_size=args.batch_size, limit=args.limit)
+                                batch_size=args.batch_size, limit=args.limit, passes=args.passes)
     log.info(f"Run {s.run_id}: {s.reports} posts read, {s.reports_with_rows} with labels, {s.rows} labels, "
              f"{s.failed} failed, {s.dropped} invalid labels dropped, {quote_drops} quotes not in the post")
 

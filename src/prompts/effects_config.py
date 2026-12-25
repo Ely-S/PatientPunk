@@ -101,9 +101,16 @@ Rules:
    Use one domain per object; keep different symptoms separate even in the same domain.
    "symptom" is the author's own words for what changed, 1-4 words ("brain fog", "less
    tired", "insomnia").
+   Read the whole report for effects, sentence by sentence: also those mentioned in
+   passing, in a comparison with before, or as one of several in the same sentence.
+   Follow each domain's note, and do not guess a specific symptom from a vague one.
    Use domain "overall" for a verdict that names no symptom ("did nothing for me").
 3. "direction" is what the compound did while the author was taking it: "improved",
-   "worsened", "no_change" (the author says it did nothing for that symptom), or "mixed".
+   "worsened", "no_change" (the author says it did nothing for that symptom, or that the
+   symptom is still there despite it), or "mixed" (it helped at one time or dose and not
+   at another, or helped at first and then stopped helping).
+   A symptom that comes back as a dose wears off is not "worsened", and a side effect that
+   went away is not "improved".
    Side effects are effects with direction "worsened".
    "after_stopping" is true only when the author says something got worse after they
    stopped taking {name}; its direction is "worsened". It is not evidence that {name}

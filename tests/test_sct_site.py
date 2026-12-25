@@ -216,7 +216,7 @@ def test_what_did_not_pass_can_be_described_without_a_number(results):
 
 
 @pytest.mark.parametrize(("coding", "says", "never"), [
-    ({}, ["gpt-6-luna, an AI model", "checked against another AI model, not against a person", "gpt-6.1-terra, from the same company", "No person coded the posts",
+    ({}, ["gpt-6-luna, an AI model", "read by gpt-6.1-terra, the same model that checked the labels", "checked against another AI model, not against a person", "gpt-6.1-terra, from the same company", "No person coded the posts",
           "If both models make the same mistake", "compares that model with itself"], ["a person, coded"]),
     ({"coder_kind": "model and person", "checked_by_hand": "Eli recoded 60 posts."}, ["A person checked part of it. Eli recoded 60 posts.", "another AI model"], ["No person coded"]),
     ({"coder_kind": "person", "coded_by": "Eli"}, ["Eli, a person, coded", "not that someone else would agree"], ["another AI model", "same company"]),

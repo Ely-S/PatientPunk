@@ -6,7 +6,8 @@ website of aggregated counts. These are counts of what people chose to write, no
 a drug works.
 
 **The theme reading and the validation coding are done by a model, not a person.** `gpt-6.2-sol` read the posts for
-themes, `gpt-6.1-terra` codes the pilot, and `gpt-6-luna` does the extraction that is scored against that coding. So precision and recall here
+themes, `gpt-6.1-terra` codes the pilot, and `gpt-6-luna` does the extraction that is scored against that coding, except what each
+drug did, which `gpt-6.1-terra` reads too. So precision and recall here
 mean agreement with another model from the same company, which may share its mistakes, and "self-agreement" is a model
 repeating itself. Neither is agreement with a person. Anything published has to say so. A person can still read or check a
 subset ([below](#reading-or-checking-by-hand)).
@@ -80,6 +81,11 @@ uv run python studies/sct/pilot.py score --dir $D/pilot --codebook $BOOK --repea
 
 A field passes with self-agreement of at least 0.67 and precision and recall of at least 0.80. With fewer than 30 true
 examples it is "not validated", whatever its score. Fix a failing field and test it on new posts, or drop it.
+New posts come from people the first pilot never touched. Repeat the commands above in a new folder, starting with:
+
+```bash
+uv run python studies/sct/pilot.py corpus --db $CORPUS --reading $D/reading --out $D/pilot_2 --after $D/pilot
+```
 
 **4. Freeze.** Commit first: it refuses a checkout with changes.
 

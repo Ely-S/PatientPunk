@@ -371,6 +371,9 @@ def who_coded(site: Site) -> tuple[str, str, str]:
     """(who did the work, how the labels were checked, the name of the agreement column), as the study was actually coded."""
     kind, maker, coder, reader = (esc(site.coding(k)) for k in ("coder_kind", "extracted_by", "coded_by", "themes_read_by"))
     made = f"<p>{maker or 'A language model'}, an AI model, read every post and labelled it. The themes came from a first reading of a sample of posts by {reader or 'a reader not filled in yet'}.</p>"
+    if effects := esc(site.coding("effects_by")):
+        made += f"<p>What each drug did was read by {effects}" + (", the same model that checked the labels, with other instructions. So for drug results "
+                "the check compares a model with itself, which is weaker still.</p>" if effects == coder else ".</p>")
     if kind not in CODER_KINDS:
         return made, '<p class="todo"><b>To be filled in:</b> who coded the posts that the labels were checked against.</p>', "Coder’s agreement with their own earlier coding"
     if kind == "person":

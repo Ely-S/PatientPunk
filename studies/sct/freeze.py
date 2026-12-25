@@ -68,11 +68,13 @@ def _setting(script: str, pattern: str) -> str:
 
 
 def settings() -> dict:
-    """The two models, how hard each thinks, and how posts are sent."""
+    """The models, how hard each thinks, and how posts are sent."""
     return {"provider": _setting("run_extraction.py", r'"LLM_PROVIDER": "([^"]+)"'),
             "extraction_model": run_extraction.EXTRACTION_MODEL,
             "extraction_effort": _setting("run_extraction.py", r'"CODEX_EFFORT": "([^"]+)"'),
-            "extraction_batch_size": int(run_extraction.BATCH),
+            "extraction_batch_size": int(run_extraction.BATCH), "label_batch_size": int(run_extraction.LABEL_BATCH),
+            "label_passes": int(run_extraction.LABEL_PASSES), "effects_model": run_extraction.EFFECTS_MODEL,
+            "effects_effort": run_extraction.EFFECTS_EFFORT, "effects_batch_size": int(run_extraction.EFFECTS_BATCH),
             "coding_model": _setting("ask_model.py", r'^MODEL = "([^"]+)"'),
             "coding_effort": os.environ.get("ASK_EFFORT") or _setting("ask_model.py", r'"ASK_EFFORT", "([^"]+)"'),
             "coding_batch_size": int(_setting("ask_model.py", r"^POSTS_PER_CALL = (\d+)")),

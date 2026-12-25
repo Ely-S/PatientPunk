@@ -148,7 +148,8 @@ def test_freeze_then_verify_lists_only_what_changed(codebook, db, tmp_path, git,
     manifest = freeze.write(codebook, db, out)
     what = manifest["frozen"]
     used = what["settings"]
-    assert (used["extraction_model"], used["extraction_effort"], used["extraction_batch_size"]) == ("gpt-6-luna", "medium", 20)
+    assert (used["extraction_model"], used["extraction_effort"], used["extraction_batch_size"]) == ("gpt-6-luna", "high", 20)
+    assert (used["label_batch_size"], used["label_passes"], used["effects_model"], used["effects_effort"], used["effects_batch_size"]) == (10, 2, "gpt-6.1-terra", "medium", 10)
     assert used["coding_model"] == "gpt-6.1-terra" and used["coding_effort"] and used["codex"] == "codex 1"
     assert {"uv.lock", "schema.sql", "drug_files/dexmethylphenidate.txt", "studies/sct/ask_model.py", "src/pipeline/labels.py"} <= what["files"].keys()
     assert len(what["prompts"]) == 10 and len(manifest["combined_sha256"]) == 64

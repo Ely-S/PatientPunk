@@ -7,6 +7,9 @@
     pilot.py score   --dir data/sct/pilot --codebook <codebook> [--repeat-db <second run>]
     pilot.py repeat  --dir data/sct/pilot                                                # repeat.db, for a second run of the model
 
+After changing a prompt or the codebook, test on people the first pilot never touched:
+    pilot.py corpus  --db <corpus> --reading data/sct/reading --out data/sct/pilot_2 --after data/sct/pilot --pool 2000
+
 Nobody whose post was drawn for the codebook reading is in it. How the sample can stand for more than itself: pilot.db holds
 a random draw of posts that name one of the drugs (or answer one that does) and a random draw of the rest. Eli codes
 posts picked with known chances from those the model or a keyword list flagged, so each carries a weight, and a few
@@ -52,12 +55,18 @@ def drug_posts(conn: sqlite3.Connection) -> dict[str, set[str]]:
     return found
 
 
+def pilot_authors(folder: Path) -> set[str]:
+    """Everyone whose posts an earlier pilot used."""
+    with read_only(folder / "pilot.db") as conn:
+        return {u for (u,) in conn.execute("SELECT DISTINCT user_id FROM posts WHERE user_id != ?", (DELETED_USER_ID,))}
+
+
 def read_authors(reading: Path) -> set[str]:
     """Authors of every item drawn for the codebook reading, read yet or not."""
     return {json.loads(line)["user_id"] for line in (reading / "items.jsonl").read_text().splitlines()}
 
 
-def choose(items: list[dict], drugs: dict[str, set[str]], excluded: set[str], rng: random.Random) -> tuple[list[str], dict[str, dict]]:
+def choose(items: list[dict], drugs: dict[str, set[str]], excluded: set[str], rng: random.Random, sizes: dict[str, int] = POOL) -> tuple[list[str], dict[str, dict]]:
     """(audit authors, {pooled post: its stratum and chance of being pooled})."""
     excluded = excluded | {i["user_id"] for i in items if STATED_MINOR.search(i["text"])}
     items = [i for i in items if i["user_id"] not in excluded]
@@ -72,7 +81,7 @@ def choose(items: list[dict], drugs: dict[str, set[str]], excluded: set[str], rn
             have = sum(levels[u] == lvl for u in audit)
             audit += rng.sample(people, min(len(people), max(0, k - have)))
     pool = {}
-    for stratum, size in POOL.items():
+    for stratum, size in sizes.items():
         ids = sorted(i["post_id"] for i in items if (i["post_id"] in named) == (stratum == "drug") and i["user_id"] not in audit)
         chosen = rng.sample(ids, min(size, len(ids)))
         pool |= {post_id: {"stratum": stratum, "chance": len(chosen) / len(ids)} for post_id in chosen}
@@ -94,22 +103,24 @@ def keep_only(copy: sqlite3.Connection, keep: set[str]) -> None:
     copy.execute("VACUUM")
 
 
-def corpus(db: Path, reading: Path, out: Path) -> None:
+def corpus(db: Path, reading: Path, out: Path, after: tuple[Path, ...] = (), size: int | None = None) -> None:
     """pilot.db: the pilot's posts, and the posts they answer as context under the "deleted" account."""
     out.mkdir(parents=True, exist_ok=True)
     target = out / "pilot.db"
     if target.exists():
         sys.exit(f"{target} exists: the pilot is drawn once")
+    seed = SEED + 100 * len(after)
+    excluded = read_authors(reading).union(*map(pilot_authors, after))
     with read_only(db) as conn:
         items = usable_items(conn)
-        audit, pool = choose(items, drug_posts(conn), read_authors(reading), random.Random(SEED))
+        audit, pool = choose(items, drug_posts(conn), excluded, random.Random(seed), dict.fromkeys(POOL, size) if size else POOL)
         with sqlite3.connect(out / "building.db") as copy:
             conn.backup(copy)
             keep = set(pool) | {i["post_id"] for i in items if i["user_id"] in set(audit)}
             keep_only(copy, keep)
         copy.close()
     shutil.move(out / "building.db", target)
-    (out / "design.json").write_text(json.dumps({"seed": SEED, "audit_authors": audit, "pool": pool}, indent=1) + "\n")
+    (out / "design.json").write_text(json.dumps({"seed": seed, "audit_authors": audit, "pool": pool}, indent=1) + "\n")
     print(f"{target}: {len(pool)} pooled posts, {len(audit)} audit authors with {len(keep) - len(pool)} posts")
 
 
@@ -200,14 +211,14 @@ def pick(flags: dict[str, set[str]], chances: dict[str, float], size: int, rng: 
     return picked
 
 
-def draw(folder: Path, codebook: Path) -> None:
+def draw(folder: Path, codebook: Path, size: int = FLAGGED) -> None:
     """items.jsonl: posts in random order, then audit authors' posts. The reason a post was picked is kept apart."""
     out = folder / "items.jsonl"
     if out.exists():
         sys.exit(f"{out} exists: the sample is drawn once")
     groups, _ = load_codebook(codebook)
-    design, rng = json.loads((folder / "design.json").read_text()), random.Random(SEED + 1)
-    pool = design["pool"]
+    design = json.loads((folder / "design.json").read_text())
+    pool, rng = design["pool"], random.Random(design["seed"] + 1)
     with read_only(folder / "pilot.db") as conn:
         sct_data.require_complete(conn, DRUGS)
         found = model_facts(conn, groups)
@@ -219,7 +230,7 @@ def draw(folder: Path, codebook: Path) -> None:
     ids = sorted(p for p in pool if p in texts and p in found)
     flags = {p: sampling_flags(found[p], groups) | {f for f, words in KEYWORDS.items() if re.search(words, texts[p]["text"], re.IGNORECASE)}
              | {f"took {d}" for d in DRUGS if p in named[d]} for p in ids}
-    picked = pick(flags, {p: pool[p]["chance"] for p in ids}, FLAGGED, rng)
+    picked = pick(flags, {p: pool[p]["chance"] for p in ids}, size, rng)
     unflagged = [p for p in ids if not flags[p]]
     loose = rng.sample(unflagged, min(RANDOM_POSTS, len(unflagged)))
     posts = [*picked, *loose]
@@ -241,7 +252,7 @@ def repeat(folder: Path) -> None:
     if target.exists():
         sys.exit(f"{target} exists: the same 100 posts are used every time, so copy it for each run")
     ids = sorted(json.loads((folder / "weights.json").read_text())["weights"])
-    chosen = random.Random(SEED + 2).sample(ids, min(REPEATED, len(ids)))
+    chosen = random.Random(json.loads((folder / "design.json").read_text())["seed"] + 2).sample(ids, min(REPEATED, len(ids)))
     with read_only(folder / "pilot.db") as conn, sqlite3.connect(target) as copy:
         conn.backup(copy)
         for table in ("post_labels", "post_runs", "demographic_claims", "conditions", "user_profiles", "report_effects", "report_doses",
@@ -362,19 +373,23 @@ def main() -> None:
     c.add_argument("--db", required=True, type=Path)
     c.add_argument("--reading", required=True, type=Path)
     c.add_argument("--out", required=True, type=Path)
+    c.add_argument("--after", nargs="*", type=Path, default=[], help="Folders of earlier pilots, whose authors are left out")
+    c.add_argument("--pool", type=int, help="Posts to draw that name a drug, and as many that don't (default 1200)")
     for name in ("repeat", "draw", "score"):
         p = sub.add_parser(name)
         p.add_argument("--dir", required=True, type=Path)
         if name != "repeat":
             p.add_argument("--codebook", required=True, type=Path)
+        if name == "draw":
+            p.add_argument("--posts", type=int, default=FLAGGED, help=f"Flagged posts to code (default {FLAGGED})")
     p.add_argument("--repeat-db", type=Path, help="pilot.db as a second run of the model filled it")
     args = parser.parse_args()
     if args.command == "corpus":
-        corpus(args.db, args.reading, args.out)
+        corpus(args.db, args.reading, args.out, tuple(args.after), args.pool)
     elif args.command == "repeat":
         repeat(args.dir)
     elif args.command == "draw":
-        draw(args.dir, args.codebook)
+        draw(args.dir, args.codebook, args.posts)
     else:
         score(args.dir, args.codebook, args.repeat_db)
 

@@ -20,6 +20,7 @@ member_review = ""               # how many members replied, what changed, what 
 # Who did what. Any of these may come from the pilot's report.json instead; if both give one, they must agree.
 [coding]
 extracted_by = "gpt-6-luna"      # the model that made the labels
+effects_by = "gpt-6.1-terra"     # the model that read what each drug did, if another one
 themes_read_by = "gpt-6.2-sol"   # who read posts to find the themes
 coded_by = "gpt-6.1-terra"       # who coded the posts the labels were checked against
 coder_kind = "model"             # "model", "person", or "model and person"

@@ -104,6 +104,22 @@ def test_a_blocked_post_costs_only_itself(db, codebook):
     assert (summary.reports, summary.failed, summary.rows) == (1, 1, 1)
 
 
+def test_a_second_pass_adds_what_the_first_missed_and_every_pass_must_read_a_post(db, codebook):
+    replies = {"I have it I daydream a lot.": [[], [label()]], "Same here.": [[label(quote="Same here")], None]}
+
+    def call(_client, prompt, **_):
+        items = json.loads(prompt)["items"]
+        if len(items) > 1:
+            return "not JSON"  # split, so each post is answered alone
+        found = replies[items[0]["report"]][0] if len(replies[items[0]["report"]]) == 1 else replies[items[0]["report"]].pop(0)
+        return "not JSON" if found is None else json.dumps([{"item_id": 0, "labels": found}])
+
+    summary, _ = run_labels(None, db, codebook, passes=2, call=call)
+    assert (summary.reports, summary.rows, summary.failed) == (1, 1, 1)
+    with sqlite3.connect(db) as conn:
+        assert conn.execute("SELECT label, quote FROM post_labels_latest").fetchall() == [("daydreams", "I daydream")]
+
+
 def test_batches_are_the_same_every_run(db):
     with sqlite3.connect(db) as conn:
         assert load_posts(conn) == load_posts(conn)
