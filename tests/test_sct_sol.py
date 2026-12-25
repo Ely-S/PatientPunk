@@ -71,6 +71,6 @@ def test_coding_checks_answers_and_skips_what_is_done(sol, tmp_path, monkeypatch
     for what in ("posts", "posts", "again", "authors"):
         sol.code(None, tmp_path, book, what, 2)
     log = sol.Log(tmp_path / "codes.jsonl")
-    assert sorted(calls) == sorted([(5, 0), (2, 0), (5, 1), (2, 1), (1, 0)])
+    assert sorted(calls) == sorted([(7, 0), (7, 1), (1, 0)])
     assert [len(log.of(k)) for k in ("coded", "recoded", "author")] == [7, 7, 1]
     assert log.of("coded")[0]["labels"] == ["daydreams", "late", "says they have CDS"] and log.of("author")[0]["status"] == "says they have CDS"
