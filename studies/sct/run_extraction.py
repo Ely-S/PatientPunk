@@ -18,7 +18,7 @@ from authors import DRUGS, effect_domains
 
 ROOT = Path(__file__).resolve().parents[2]
 BATCH = "20"
-LABEL_BATCH, LABEL_PASSES = "10", "2"  # with 43 labels one pass misses many, and what it misses changes from pass to pass
+LABEL_EFFORT, LABEL_BATCH, LABEL_PASSES = "high", "10", "2"  # medium effort gets too many labels wrong, and one pass misses many
 EXTRACTION_MODEL = "gpt-6-luna"
 EFFECTS_MODEL, EFFECTS_EFFORT, EFFECTS_BATCH = "gpt-6.1-terra", "medium", "10"  # gpt-6-luna misses a quarter of the drug effects
 
@@ -51,7 +51,8 @@ def main() -> None:
         if args.only and not any(part in name for part in args.only):
             continue
         started = time.time()
-        step_env = env | ({"MODEL_FAST": EFFECTS_MODEL, "MODEL_STRONG": EFFECTS_MODEL, "CODEX_EFFORT": EFFECTS_EFFORT} if "effects" in name else {})
+        step_env = env | ({"MODEL_FAST": EFFECTS_MODEL, "MODEL_STRONG": EFFECTS_MODEL, "CODEX_EFFORT": EFFECTS_EFFORT} if "effects" in name
+                          else {"CODEX_EFFORT": LABEL_EFFORT} if name == "labels" else {})
         with open(work / f"{name.replace(' ', '_')}.log", "a", encoding="utf-8") as log:
             code = subprocess.run([sys.executable, *map(str, command)], cwd=ROOT, env=step_env, stdout=log, stderr=log).returncode
         print(f"{name}: {'done' if code == 0 else f'FAILED ({code}), see {log.name}'} in {time.time() - started:.0f}s", flush=True)

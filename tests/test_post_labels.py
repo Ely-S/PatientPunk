@@ -104,7 +104,7 @@ def test_a_blocked_post_costs_only_itself(db, codebook):
     assert (summary.reports, summary.failed, summary.rows) == (1, 1, 1)
 
 
-def test_a_second_pass_adds_what_the_first_missed_and_every_pass_must_read_a_post(db, codebook):
+def test_a_second_pass_adds_what_the_first_missed_and_every_pass_must_read_a_post(db, codebook, monkeypatch):
     replies = {"I have it I daydream a lot.": [[], [label()]], "Same here.": [[label(quote="Same here")], None]}
 
     def call(_client, prompt, **_):
@@ -114,8 +114,11 @@ def test_a_second_pass_adds_what_the_first_missed_and_every_pass_must_read_a_pos
         found = replies[items[0]["report"]][0] if len(replies[items[0]["report"]]) == 1 else replies[items[0]["report"]].pop(0)
         return "not JSON" if found is None else json.dumps([{"item_id": 0, "labels": found}])
 
+    said = []
+    monkeypatch.setattr("pipeline.labels.log.info", said.append)
     summary, _ = run_labels(None, db, codebook, passes=2, call=call)
     assert (summary.reports, summary.rows, summary.failed) == (1, 1, 1)
+    assert "Labels by how many passes found them: 1: 1, 2: 0" in said
     with sqlite3.connect(db) as conn:
         assert conn.execute("SELECT label, quote FROM post_labels_latest").fetchall() == [("daydreams", "I daydream")]
 

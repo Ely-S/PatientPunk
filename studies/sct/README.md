@@ -83,12 +83,11 @@ uv run python studies/sct/ask_model.py check --dir $D/pilot --codebook $BOOK
 `pilot.py score` then compares the extraction and Terra's coding with it. Fifty posts can show a large problem, not rule out a
 small one, and a drug report that the extraction missed can't be among them.
 
-Then run the extraction a second time on 100 of the posts, in a new work folder so the cache can't answer, and score:
+Then score. No post is read more than twice by the same step, so there is no second run of the extraction. `work/labels.log`
+says how many labels both passes found and how many only one did, which shows how steady the labelling is.
 
 ```bash
-uv run python studies/sct/pilot.py repeat --dir $D/pilot
-uv run python studies/sct/run_extraction.py --db $D/pilot/repeat.db --codebook $BOOK --work $D/pilot/work_repeat
-uv run python studies/sct/pilot.py score --dir $D/pilot --codebook $BOOK --repeat-db $D/pilot/repeat.db
+uv run python studies/sct/pilot.py score --dir $D/pilot --codebook $BOOK
 ```
 
 A field passes with self-agreement of at least 0.67 and precision and recall of at least 0.80. With fewer than 30 true
@@ -120,8 +119,7 @@ sqlite3 $CORPUS ".backup '$D/sct_2012-10_2026-10_extracted.db'"
 uv run python studies/sct/run_extraction.py --db $D/sct_2012-10_2026-10_extracted.db --codebook $BOOK --work $D/full
 ```
 
-Afterwards, extract the 100 repeat posts once more to check the model hasn't drifted. `repeat.db` already holds a run, so make
-a fresh one: move it aside and run `pilot.py repeat` again, which picks the same posts.
+The run is not repeated at the end, so it can't show whether the model behind the name changed partway. The website says so.
 
 **6. Analyse and recalculate.** Both outputs hold counts only.
 
@@ -163,7 +161,7 @@ Posts come in random order, so stopping early still leaves a random subset. No s
 | `sct_data.py`, `authors.py` | Who counts, and one answer per author |
 | `draw_reading.py`, `ask_model.py`, `codebook_tools.py` | Draw, read for themes, turn the notes into a codebook |
 | `run_extraction.py` | Every extraction step on one database |
-| `pilot.py`, `freeze.py` | Sample, repeat and score; record what the study runs with |
+| `pilot.py`, `freeze.py` | Sample and score; record what the study runs with |
 | `analysis.py`, `recalculate.py`, `build_site.py` | Results, their independent check, the website |
 | `reading_page.py`, `coding_page.py`, `local_page.py` | The optional pages for reading and coding by hand |
 

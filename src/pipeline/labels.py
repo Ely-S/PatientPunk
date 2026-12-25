@@ -111,7 +111,7 @@ def run_labels(client, db_path: Path, codebook: Path, *, model: str = MODEL_FAST
     with closing(open_db(db_path)) as conn:
         apply_schema(conn)
         posts = load_posts(conn)[:limit]
-    quote_drops = 0
+    quote_drops, found_by = 0, Counter()  # found_by: passes that found a label -> labels
     earlier: dict[str, list[list[tuple[str, str, str]]]] = defaultdict(list)  # post -> what each finished pass found
 
     def write(writer: ReportWriter, post: Post, found: list[tuple[str, str, str]]) -> int:
@@ -119,6 +119,7 @@ def run_labels(client, db_path: Path, codebook: Path, *, model: str = MODEL_FAST
         earlier[post.report_id].append(found)
         if len(earlier[post.report_id]) < passes:
             return 0
+        found_by.update(Counter(name for one in earlier[post.report_id] for name, _, _ in own_labels(one, post.text)).values())
         found = [label for one in earlier[post.report_id] for label in one]
         kept = own_labels(found, post.text)
         quote_drops += len({name for name, _, _ in found}) - len(kept)
@@ -136,5 +137,7 @@ def run_labels(client, db_path: Path, codebook: Path, *, model: str = MODEL_FAST
             again = sorted(posts, key=lambda p: hashlib.sha256(f"{n or ''}{p.report_id}".encode()).hexdigest())
             summary = run_batches(writer, client, make_batches(again, batch_size, DEFAULT_SOLO_ABOVE_CHARS), step, model,
                                   workers, call or llm_call)
+    if passes > 1:
+        log.info("Labels by how many passes found them: " + ", ".join(f"{n}: {found_by[n]}" for n in range(1, passes + 1)))
     read = sum(len(found) == passes for found in earlier.values())
     return replace(summary, reports=read, failed=len(posts) - read), quote_drops

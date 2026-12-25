@@ -111,20 +111,6 @@ def folder(tmp_path):
     return tmp_path
 
 
-def test_repeat_holds_100_of_the_posts_with_nothing_extracted(folder, monkeypatch):
-    monkeypatch.setattr(pilot, "REPEATED", 30)
-    pilot.repeat(folder)
-    with sct_data.read_only(folder / "repeat.db") as conn:
-        kept = {p for (p,) in conn.execute("SELECT post_id FROM posts WHERE user_id != 'deleted'")}
-        assert len(kept) == 30 and all(int(p[1:]) % 2 == 0 for p in kept)
-        assert conn.execute("SELECT (SELECT COUNT(*) FROM post_runs) + (SELECT COUNT(*) FROM post_labels) + (SELECT COUNT(*) FROM extraction_runs)").fetchone()[0] == 0
-        assert not list(conn.execute("PRAGMA foreign_key_check"))
-    with sct_data.read_only(folder / "pilot.db") as conn:
-        assert conn.execute("SELECT COUNT(*) FROM post_labels").fetchone()[0] == 1  # the first run is untouched
-    with pytest.raises(SystemExit, match="exists"):
-        pilot.repeat(folder)
-
-
 def test_extraction_ends_by_checking_everything_was_read(folder, monkeypatch, tmp_path):
     ran = []
     monkeypatch.setattr(run_extraction.subprocess, "run", lambda command, **kw: (ran.append(kw["env"]), type("Done", (), {"returncode": 0}))[1])
@@ -136,6 +122,7 @@ def test_extraction_ends_by_checking_everything_was_read(folder, monkeypatch, tm
         run_extraction.main()
     assert len(ran) == 8 and [env["MODEL_FAST"] for env in ran] == [run_extraction.EXTRACTION_MODEL] * 2 + [run_extraction.EXTRACTION_MODEL, run_extraction.EFFECTS_MODEL] * 3
     assert all(env["MODEL_FAST"] == env["MODEL_STRONG"] for env in ran)
+    assert [env["CODEX_EFFORT"] for env in ran] == ["medium", "high"] + ["medium"] * 6  # high for the labels only
     monkeypatch.setattr(sys, "argv", [*arguments, "--only", "labels"])
     run_extraction.main()  # part of a run can't be complete
     assert len(ran) == 9

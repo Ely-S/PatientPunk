@@ -415,6 +415,7 @@ def methods_page(site: Site) -> str:
         <h2>Data</h2><p>Posts and comments on r/SCT from {period}, by {site.r['authors']:,} eligible authors. Reddit and the r/SCT community gave permission, and an IRB approved the study.
         Posts deleted after the data was collected were kept.</p>
         <h2>Counting</h2><ul><li>Each author counts once, however much they write.</li><li>The model labelled each post from a fixed codebook and had to give the author’s own words for every label.</li>
+        <li>We did not check whether the company changed the model while it was reading the posts.</li>
         <li>For a medicine, only effects the author credits to it alone are counted. If a symptom improved at one time and not at another, that is “mixed”.</li>
         <li>In a group of fewer than 10 authors, no number is shown. From 10 to 29, only the count. From 30, a percentage. Reported harms are always named, even when rare.</li>
         <li>The 95% interval shows how far a share could move by chance alone, treating these authors as a sample of people who might post. It doesn’t cover labelling mistakes or who chooses to post.</li></ul>

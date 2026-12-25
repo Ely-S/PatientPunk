@@ -5,8 +5,7 @@
     pilot.py draw    --dir data/sct/pilot --codebook <codebook>                          # posts and authors to code
     coding_page.py   --dir data/sct/pilot --codebook <codebook>                          # Eli codes
     pilot.py check-sample --dir data/sct/pilot --codebook <codebook>                     # 50 drug posts for ask_model.py check
-    pilot.py score   --dir data/sct/pilot --codebook <codebook> [--repeat-db <second run>]
-    pilot.py repeat  --dir data/sct/pilot                                                # repeat.db, for a second run of the model
+    pilot.py score   --dir data/sct/pilot --codebook <codebook>
 
 After changing a prompt or the codebook, test on people the first pilot never touched:
     pilot.py corpus  --db <corpus> --reading data/sct/reading --out data/sct/pilot_2 --after data/sct/pilot --pool 2000
@@ -40,7 +39,6 @@ POOL = {"drug": 1200, "other": 1200}   # posts the model reads, by whether they 
 AUDIT_AUTHORS, AUDIT_MIN_DRUG = 50, 25
 FLAGGED, RANDOM_POSTS = 900, 100        # posts to code: enough for most fields to have 30 examples
 CHECKED = 50                            # posts with a drug report, for another model to check
-REPEATED = 100                          # of the flagged ones, for the second run
 MIN_ALPHA, MIN_SCORE, MIN_TRUE = 0.67, 0.80, 30
 
 
@@ -265,24 +263,6 @@ def check_sample(folder: Path, codebook: Path) -> None:
     print(f"{len(picked)} of {len(flags)} posts with a drug report")
 
 
-def repeat(folder: Path) -> None:
-    """repeat.db: 100 of the posts to be coded, with nothing extracted, for a second run of the model. Give
-    run_extraction.py another --work folder, or its cache answers with the first run's replies."""
-    target = folder / "repeat.db"
-    if target.exists():
-        sys.exit(f"{target} exists: the same 100 posts are used every time, so copy it for each run")
-    ids = sorted(json.loads((folder / "weights.json").read_text())["weights"])
-    chosen = random.Random(json.loads((folder / "design.json").read_text())["seed"] + 2).sample(ids, min(REPEATED, len(ids)))
-    with read_only(folder / "pilot.db") as conn, sqlite3.connect(target) as copy:
-        conn.backup(copy)
-        for table in ("post_labels", "post_runs", "demographic_claims", "conditions", "user_profiles", "report_effects", "report_doses",
-                      "report_runs", "treatment_reports", "variables", "treatment", "extraction_runs"):
-            copy.execute(f"DELETE FROM {table}")
-        keep_only(copy, set(chosen))
-    copy.close()
-    print(f"{target}: {len(chosen)} posts")
-
-
 # ── Scoring ──────────────────────────────────────────────────────────────────
 
 def alpha(first: list[bool], second: list[bool]) -> float | None:
@@ -349,13 +329,6 @@ def compare_drugs(truth: dict[str, set[str]], other: dict[str, set[str]], weight
     return out
 
 
-def changed(first: dict[str, set[str]], second: dict[str, set[str]], fields: list[str]) -> dict:
-    """How often a second run of the model gives a post a different answer."""
-    both = sorted(first.keys() & second.keys())
-    per = {f: sum(answers(f, first[p]) != answers(f, second[p]) for p in both) for f in fields}
-    return {"posts": len(both), "posts_with_any_change": sum(first[p] != second[p] for p in both), "by_field": {f: n for f, n in per.items() if n}}
-
-
 def author_mismatches(audited: list[dict], people: dict, audit: list[str]) -> list[dict]:
     """Where the coder's answer for an author differs from the model's. The model leaves out only authors it says
     don't have CDS, so their other answers aren't compared."""
@@ -374,9 +347,9 @@ def coded_facts(path: Path, kind: str, groups: dict[str, str]) -> dict[str, set[
     return {e["post_id"]: facts(dict.fromkeys(e["labels"], "reports"), e["took"], groups) for e in events if e["kind"] == kind}
 
 
-def score(folder: Path, codebook: Path, repeat_db: Path | None) -> None:
+def score(folder: Path, codebook: Path) -> None:
     groups, _ = load_codebook(codebook)
-    fields, drawn = fields_for(groups), json.loads((folder / "weights.json").read_text())
+    drawn = json.loads((folder / "weights.json").read_text())
     with read_only(folder / "pilot.db") as conn:
         sct_data.require_complete(conn, DRUGS)
         model = model_facts(conn, groups)
@@ -385,10 +358,6 @@ def score(folder: Path, codebook: Path, repeat_db: Path | None) -> None:
     report = {"fields": score_fields(groups, eli, model, drawn["weights"], drawn["random"], again)}
     if accuracy := direction_accuracy(eli, model, drawn["weights"]):
         (folder / "accuracy.json").write_text(json.dumps(accuracy) + "\n")
-    if repeat_db:
-        with read_only(repeat_db) as conn:
-            sct_data.require_complete(conn, DRUGS)
-            report["second_run"] = changed(model, model_facts(conn, groups), fields)
     if checked := [e for e in map(json.loads, (folder / "codes.jsonl").read_text().splitlines()) if e["kind"] == "checked"]:
         truth, chosen = {e["post_id"]: facts({}, e["took"], groups) for e in checked}, json.loads((folder / "drug_check.json").read_text())["weights"]
         report["drug_check"] = {"by": checked[0]["by"], "posts": len(checked), "extraction": compare_drugs(truth, model, chosen),
@@ -412,25 +381,21 @@ def main() -> None:
     c.add_argument("--out", required=True, type=Path)
     c.add_argument("--after", nargs="*", type=Path, default=[], help="Folders of earlier pilots, whose authors are left out")
     c.add_argument("--pool", type=int, help="Posts to draw that name a drug, and as many that don't (default 1200)")
-    for name in ("repeat", "draw", "check-sample", "score"):
+    for name in ("draw", "check-sample", "score"):
         p = sub.add_parser(name)
         p.add_argument("--dir", required=True, type=Path)
-        if name != "repeat":
-            p.add_argument("--codebook", required=True, type=Path)
+        p.add_argument("--codebook", required=True, type=Path)
         if name == "draw":
             p.add_argument("--posts", type=int, default=FLAGGED, help=f"Flagged posts to code (default {FLAGGED})")
-    p.add_argument("--repeat-db", type=Path, help="pilot.db as a second run of the model filled it")
     args = parser.parse_args()
     if args.command == "corpus":
         corpus(args.db, args.reading, args.out, tuple(args.after), args.pool)
-    elif args.command == "repeat":
-        repeat(args.dir)
     elif args.command == "check-sample":
         check_sample(args.dir, args.codebook)
     elif args.command == "draw":
         draw(args.dir, args.codebook, args.posts)
     else:
-        score(args.dir, args.codebook, args.repeat_db)
+        score(args.dir, args.codebook)
 
 
 if __name__ == "__main__":
