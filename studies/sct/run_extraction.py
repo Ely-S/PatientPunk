@@ -45,7 +45,7 @@ def main() -> None:
     db, codebook, work = (p.resolve() for p in (args.db, args.codebook, args.work))
     work.mkdir(parents=True, exist_ok=True)
     (work / "effect_domains.txt").write_text(effect_domains(codebook), encoding="utf-8")
-    env = os.environ | {"LLM_PROVIDER": "codex", "MODEL_FAST": EXTRACTION_MODEL, "MODEL_STRONG": EXTRACTION_MODEL, "CODEX_EFFORT": "high",
+    env = os.environ | {"LLM_PROVIDER": "codex", "MODEL_FAST": EXTRACTION_MODEL, "MODEL_STRONG": EXTRACTION_MODEL, "CODEX_EFFORT": "medium",
                         "LLM_CACHE": "1", "LLM_CACHE_DIR": str(work / "cache")}
     for name, command in commands(db, codebook, work):
         if args.only and not any(part in name for part in args.only):
