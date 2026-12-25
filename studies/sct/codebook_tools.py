@@ -98,15 +98,17 @@ def summary(log: Log, items: list[dict]) -> str:
 def skeleton(log: Log) -> str:
     """codebook_themes.toml: a [[label]] per theme, with TODO wherever something still has to be written."""
     text = lambda value: json.dumps(value, ensure_ascii=False)  # noqa: E731  a JSON string is a valid TOML one
-    group = {}
+    group, written = {}, {}
     for event in log.events:  # the model's log gives each theme a group, which a renamed one keeps
         if event["kind"] == "theme_added" and event.get("group"):
             group[event["name"]] = event["group"]
+            written[event["name"]] = event
         elif event["kind"] == "theme_changed":
             for new in event["into"]:
                 group.setdefault(new, group.get(event["name"]))
     entries = [f'[[label]]\nname = {text(name)}\ngroup = {text(group.get(name) or "TODO: theme or daily impact")}\n'
-               f'means = {text(means or "TODO")}\nnot = "TODO, or remove this line"\nexample = "TODO: invent one"\n'
+               f'means = {text(means or "TODO")}\nnot = {text(written.get(name, {}).get("not") or "TODO, or remove this line")}\n'
+               f'example = {text(written.get(name, {}).get("example") or "TODO: invent one")}\n'
                for name, means in themes(log).items()]
     return "# Themes from the first reading, to finish and add to the codebook. Invent every example.\n\n" + "\n".join(entries)
 

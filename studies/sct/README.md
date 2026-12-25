@@ -38,19 +38,20 @@ offers to use paid credits, stop and ask Eli.
 
 ## The steps, in order
 
-**1. Draw and read.** The codebook starts with the published symptoms and statuses; the reading adds the themes. 100 items, then batches of 25 until two in a row add no theme.
+**1. Draw and read.** The codebook starts with the published symptoms and statuses; the reading adds the themes. 100 items, then batches of 25 until two in a row add no theme or the
+drawn items run out. `merge` groups the many fine notes into 12 to 20 themes.
 
 ```bash
 uv run python studies/sct/draw_reading.py --db $CORPUS --out $D/reading
 uv run python studies/sct/sol.py read  --dir $D/reading --codebook $BOOK
-uv run python studies/sct/sol.py merge --dir $D/reading
+uv run python studies/sct/sol.py merge --dir $D/reading --codebook $BOOK
 uv run python studies/sct/codebook_tools.py notes --reading $D/reading
 ```
 
 `notes` writes `themes.md` and `codebook_themes.toml` there. It uses `log.jsonl` (a person's reading) if there is one, else
 `log_sol.jsonl` (the model's); `--log` picks one.
 
-**2. Finish the codebook.** Fill in every TODO, invent every example, and join the themes to the status and symptom labels.
+**2. Finish the codebook.** Fill in any TODO, check every meaning and example, and join the themes to the status and symptom labels.
 
 ```bash
 uv run python studies/sct/codebook_tools.py check --codebook $BOOK --db $CORPUS

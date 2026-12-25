@@ -33,9 +33,22 @@ def test_reading_logs_themes_and_stops_when_nothing_is_new(sol, tmp_path, monkey
     log = sol.Log(tmp_path / "log_sol.jsonl")
     assert len(calls) == 7 and len(log.of("read")) == 175  # 100, one batch with a new theme, two without
     assert list(sol.themes(log)) == ["T1", "T2", "T3", "T4", "T5"] and "- T5: The author." in calls[5]
-    monkeypatch.setattr(sol, "ask", lambda _c, _s, _p, check: check({"changes": [{"name": "T2", "into": "T1", "reason": "same"}, {"name": "T3", "into": None, "reason": "vague"}]}))
-    sol.merge(None, tmp_path)
-    assert list(sol.themes(sol.Log(tmp_path / "log_sol.jsonl"))) == ["T1", "T4", "T5"]
+    group = {"name": "Broad", "group": "theme", "means": "The author.", "not": "x", "example": "e", "from": ["T1", "T2", "T4", "T5"]}
+    good = {"themes": [group], "dropped": [{"name": "T3", "reason": "vague"}]}
+
+    def grouped(_client, system, _prompt, check):
+        assert "(daydreams)" in system
+        for bad in ({"dropped": []}, {"themes": [{**group, "name": "T1"}]}, {"themes": [{**group, "example": ""}]}):
+            with pytest.raises(ValueError):
+                check({**good, **bad})
+        return check(good)
+
+    monkeypatch.setattr(sol, "ask", grouped)
+    sol.merge(None, tmp_path, book)
+    log = sol.Log(tmp_path / "log_sol.jsonl")
+    assert sol.themes(log) == {"Broad": "The author."}
+    import codebook_tools
+    assert len(codebook_tools.tally(log)[1]["Broad"]["shows"]) == 175 and "TODO" not in codebook_tools.skeleton(log).split("\n", 1)[1]
 
 
 def test_coding_checks_answers_and_skips_what_is_done(sol, tmp_path, monkeypatch):

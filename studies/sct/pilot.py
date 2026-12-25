@@ -34,7 +34,7 @@ ROOT = Path(__file__).resolve().parents[2]
 SEED = 20261225
 POOL = {"drug": 1200, "other": 1200}   # posts the model reads, by whether they name a main drug
 AUDIT_AUTHORS, AUDIT_MIN_DRUG = 50, 25
-FLAGGED, RANDOM_POSTS = 250, 50         # posts Eli codes
+FLAGGED, RANDOM_POSTS = 900, 100        # posts to code: enough for most fields to have 30 examples
 REPEATED = 100                          # of the flagged ones, for the second run
 MIN_ALPHA, MIN_SCORE, MIN_TRUE = 0.67, 0.80, 30
 
