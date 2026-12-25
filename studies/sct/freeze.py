@@ -50,7 +50,7 @@ def prompts(codebook: Path) -> dict[str, str]:
     """Every fixed extraction prompt as the model gets it when run_extraction.py runs the study."""
     domains = [line.strip().lower() for line in effect_domains(codebook).splitlines()]
     out = {"demographics, one post": POST_DEMOGRAPHICS_PROMPT, "demographics, batch": BATCH_DEMOGRAPHICS_PROMPT,
-           "labels": labels_system_prompt(load_codebook(codebook)), "treatment prefilter": intervention_config.PREFILTER_PROMPT}
+           "labels": labels_system_prompt(load_codebook(codebook))}
     for drug in DRUGS:
         aliases = [a for a in dict.fromkeys(_names(drug)) if a != drug]
         excluded = _names("dexmethylphenidate")[:1] if drug == "methylphenidate" else []

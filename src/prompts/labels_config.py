@@ -51,6 +51,8 @@ Rules:
 4. Use only the label names above, exactly as written. For each item, go through the whole codebook one
    label at a time, from the first to the last, and give every label the author's words support. A post
    about the author's own life often has several, from different groups, and one sentence can show more than one.
+   Labels may overlap: when the same words fit two meanings, give both. A label that says who the author is or what
+   they have counts even when it comes up in passing in a post about something else.
    Follow each meaning and its "Not" line, and do not stretch a label to fit. When no label fits,
    which is common for short items, answer "labels": [].
 5. "quote" is the shortest part of "report" that shows the label, copied exactly, never from

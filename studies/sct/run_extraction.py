@@ -18,7 +18,7 @@ from authors import DRUGS, effect_domains
 
 ROOT = Path(__file__).resolve().parents[2]
 BATCH = "20"
-LABEL_EFFORT, LABEL_BATCH, LABEL_PASSES = "high", "10", "2"  # medium effort gets too many labels wrong, and one pass misses many
+LABEL_EFFORT, LABEL_BATCH, LABEL_PASSES = "high", "5", "2"  # medium effort gets too many labels wrong; one pass, or more posts per call, misses more
 EXTRACTION_MODEL = "gpt-6-luna"
 EFFECTS_MODEL, EFFECTS_EFFORT, EFFECTS_BATCH = "gpt-6.1-terra", "medium", "10"  # gpt-6-luna misses a quarter of the drug effects
 
@@ -26,10 +26,10 @@ EFFECTS_MODEL, EFFECTS_EFFORT, EFFECTS_BATCH = "gpt-6.1-terra", "medium", "10"  
 def commands(db: Path, codebook: Path, work: Path) -> list[tuple[str, list[str]]]:
     steps = [("demographics", ["src/extract_demographics_conditions.py", "--db", db, "--batch-size", BATCH]),
              ("labels", ["src/run_labels_pipeline.py", "--db", db, "--codebook", codebook, "--batch-size", LABEL_BATCH, "--passes", LABEL_PASSES])]
-    for drug in DRUGS:
+    for drug in DRUGS:  # no prefilter: in the second pilot it lost most of the drug uses that were missed
         exclude = ["--drug-exclude-file", "drug_files/dexmethylphenidate.txt"] if drug == "methylphenidate" else []
         steps.append((f"{drug} reports", ["src/run_sentiment_pipeline.py", "--db", db, "--output-dir", work / drug,
-                                          "--drug-file", f"drug_files/{drug}.txt", *exclude, "--personal-use-only", "--workers", "8"]))
+                                          "--drug-file", f"drug_files/{drug}.txt", *exclude, "--personal-use-only", "--skip-prefilter", "--workers", "8"]))
         steps.append((f"{drug} effects", ["src/run_effects_pipeline.py", "--db", db, "--drug", drug, "--batch-size", EFFECTS_BATCH,
                                           "--domains-file", work / "effect_domains.txt"]))
     return steps
