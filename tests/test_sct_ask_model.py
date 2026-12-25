@@ -74,3 +74,25 @@ def test_coding_checks_answers_and_skips_what_is_done(asker, tmp_path, monkeypat
     assert sorted(calls) == sorted([(7, 0), (7, 1), (1, 0)])
     assert [len(log.of(k)) for k in ("coded", "recoded", "author")] == [7, 7, 1]
     assert log.of("coded")[0]["labels"] == ["daydreams", "late", "says they have CDS"] and log.of("author")[0]["status"] == "says they have CDS"
+
+
+def test_the_drug_check_is_one_call_and_an_unusable_reply_is_not_asked_again(asker, tmp_path, monkeypatch):
+    import utilities
+    book, calls = tmp_path / "c.toml", []
+    book.write_text('[[label]]\nname = "daydreams"\ngroup = "daydreaming"\nmeans = "m"\n')
+    (tmp_path / "items.jsonl").write_text("".join(json.dumps({"post_id": f"p{i}", "text": "t", "replying_to": ""}) + "\n" for i in range(60)))
+    (tmp_path / "drug_check.json").write_text(json.dumps({"weights": {f"p{i}": 1 for i in range(50)}}))
+    replies = ["not JSON", json.dumps({"items": [{"item": i, "took": {"atomoxetine": "improved"}} for i in range(50)]})]
+
+    def llm_call(_client, prompt, model, system, **_):
+        calls.append((model, prompt.count("=== ITEM ")))
+        return replies.pop(0)
+
+    monkeypatch.setattr(utilities, "llm_call", llm_call)
+    with pytest.raises(SystemExit, match="unusable"):
+        asker.check_drugs(None, tmp_path, book)
+    assert calls == [("gpt-6.2-sol", 50)] and not (tmp_path / "codes.jsonl").exists()
+    asker.check_drugs(None, tmp_path, book)
+    with pytest.raises(SystemExit, match="already"):
+        asker.check_drugs(None, tmp_path, book)
+    assert len(calls) == 2 and len(asker.Log(tmp_path / "codes.jsonl").of("checked")) == 50

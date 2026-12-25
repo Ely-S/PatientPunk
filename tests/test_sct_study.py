@@ -389,6 +389,15 @@ def test_alpha_matches_a_worked_example():
     assert pilot.alpha([True, False], [True, False]) == 1 and pilot.alpha([False], [False]) is None
 
 
+def test_the_drug_check_compares_results_drug_by_drug():
+    a, b = "atomoxetine", "methylphenidate"
+    truth = {"p": {f"took {a}", f"improved on {a}"}, "q": {f"took {a}"}, "r": {f"took {b}", f"worsened on {b}"}}
+    other = {"p": {f"took {b}", f"improved on {b}"}, "q": {f"took {a}"}, "r": {f"took {b}", f"worsened on {b}"}}
+    found = pilot.compare_drugs(truth, other, {"p": 1, "q": 1, "r": 2})
+    assert found["improved"]["recall"]["value"] == 0 and found["not improved"]["recall"]["value"] == 1  # the right result on the wrong drug is wrong
+    assert found["same result"] == found["same result"] | {"value": .6, "posts": 4}  # p disagrees on both drugs
+
+
 def test_scores_are_weighted_and_small_fields_are_not_validated():
     eli = {f"p{i}": {"x"} if i < 40 else set() for i in range(80)}
     model = {f"p{i}": {"x"} if i < 30 or i >= 78 else set() for i in range(80)} | {"q": set()}

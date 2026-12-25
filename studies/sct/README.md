@@ -7,7 +7,8 @@ a drug works.
 
 **The theme reading and the validation coding are done by a model, not a person.** `gpt-6.2-sol` read the posts for
 themes, `gpt-6.1-terra` codes the pilot, and `gpt-6-luna` does the extraction that is scored against that coding, except what each
-drug did, which `gpt-6.1-terra` reads too. So precision and recall here
+drug did, which `gpt-6.1-terra` reads too. Because Terra would otherwise only be checked against itself there, `gpt-6.2-sol`
+codes 50 posts about the drugs, in one call and without seeing any other answer. So precision and recall here
 mean agreement with another model from the same company, which may share its mistakes, and "self-agreement" is a model
 repeating itself. Neither is agreement with a person. Anything published has to say so. A person can still read or check a
 subset ([below](#reading-or-checking-by-hand)).
@@ -70,6 +71,17 @@ uv run python studies/sct/ask_model.py code --dir $D/pilot --codebook $BOOK --wh
 uv run python studies/sct/ask_model.py code --dir $D/pilot --codebook $BOOK --what again
 uv run python studies/sct/ask_model.py code --dir $D/pilot --codebook $BOOK --what authors
 ```
+
+Then the check on drug results: 50 posts with a drug report, drawn with known chances, coded by `gpt-6.2-sol` in one call.
+It is made once. If that reply is unusable the command says so and asks nothing more.
+
+```bash
+uv run python studies/sct/pilot.py check-sample --dir $D/pilot --codebook $BOOK
+uv run python studies/sct/ask_model.py check --dir $D/pilot --codebook $BOOK
+```
+
+`pilot.py score` then compares the extraction and Terra's coding with it. Fifty posts can show a large problem, not rule out a
+small one, and a drug report that the extraction missed can't be among them.
 
 Then run the extraction a second time on 100 of the posts, in a new work folder so the cache can't answer, and score:
 

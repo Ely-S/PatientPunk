@@ -77,6 +77,7 @@ def settings() -> dict:
             "effects_effort": run_extraction.EFFECTS_EFFORT, "effects_batch_size": int(run_extraction.EFFECTS_BATCH),
             "coding_model": _setting("ask_model.py", r'^MODEL = "([^"]+)"'),
             "coding_effort": os.environ.get("ASK_EFFORT") or _setting("ask_model.py", r'"ASK_EFFORT", "([^"]+)"'),
+            "drug_check_model": _setting("ask_model.py", r'^CHECK_MODEL = "([^"]+)"'),
             "coding_batch_size": int(_setting("ask_model.py", r"^POSTS_PER_CALL = (\d+)")),
             "parent_chars": DEFAULT_PARENT_CHARS, "solo_above_chars": DEFAULT_SOLO_ABOVE_CHARS, "codex": _run("codex", "--version")}
 

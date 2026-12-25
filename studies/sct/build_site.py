@@ -382,10 +382,19 @@ def who_coded(site: Site) -> tuple[str, str, str]:
                 "The agreement figure shows that this coding is consistent, not that someone else would agree.</p>", "Coder’s agreement with their own earlier coding")
     hand = (f"<p><b>A person checked part of it.</b> {esc(site.coding('checked_by_hand')) or 'What they checked still needs to be filled in.'}</p>" if kind == "model and person"
             else "<p><b>No person coded the posts or checked the labels.</b></p>")
+    drugs = ""
+    if check := site.report.get("drug_check"):
+        share = lambda x: f'{x["value"]:.0%} ({x["low"]:.0%} to {x["high"]:.0%})' if x else "not measured"  # noqa: E731
+        ours, theirs = check["extraction"], check["coding"]
+        drugs = (f"<p>For drug results there was one more check. {esc(check['by'])}, a third model from the same company, coded {check['posts']} posts by authors who had taken one of the three "
+                 f"medicines, without seeing any other answer. The published reading gave the same result for {share(ours['same result'])} of the medicines in them, and the checking model for "
+                 f"{share(theirs['same result'])}. With so few posts the ranges are wide: this can show a large problem, not rule out a small one. "
+                 "Reports that the published reading missed altogether are not in it.</p>")
     return (made + hand,
             f"<p><b>The labels were checked against another AI model, not against a person.</b> {coder}, from the same company as the model that made the labels, coded a sample of posts "
             "without seeing the first model’s answers. If both models make the same mistake, this check does not show it. A high score means the two models agree, which is weaker than being right.</p>"
             f"<p>The checking model also coded some posts twice. The agreement figure compares that model with itself: it shows that its answers are stable, not that they are correct.</p>"
+            + drugs
             + (hand if kind == "model and person" else ""), "Checking model’s agreement with itself")
 
 

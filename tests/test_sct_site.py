@@ -229,6 +229,13 @@ def test_methods_say_who_really_coded(results, coding, says, never):
     assert all(s in text for s in says) and not any(s in text for s in never)
 
 
+def test_methods_give_the_drug_check_with_its_ranges(results):
+    share = {"value": .84, "low": .7, "high": .92, "posts": 55}
+    report = made_up_report() | {"drug_check": {"by": "gpt-6.2-sol", "posts": 50, "extraction": {"same result": share}, "coding": {"same result": None}}}
+    text = " ".join(Text(build_site.render(site(results, made_up_content(), report))["methods.html"]).text.split())
+    assert "gpt-6.2-sol, a third model" in text and "coded 50 posts" in text and "84% (70% to 92%)" in text and "checking model for not measured" in text
+
+
 def test_the_command_refuses_then_drafts_and_removes_stale_pages(results, tmp_path):
     (tmp_path / "results.json").write_text(json.dumps(results))
     (tmp_path / "codebook.toml").write_text(CODEBOOK)

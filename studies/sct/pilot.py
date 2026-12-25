@@ -4,6 +4,7 @@
     run_extraction.py --db data/sct/pilot/pilot.db ...                                   # the model reads it
     pilot.py draw    --dir data/sct/pilot --codebook <codebook>                          # posts and authors to code
     coding_page.py   --dir data/sct/pilot --codebook <codebook>                          # Eli codes
+    pilot.py check-sample --dir data/sct/pilot --codebook <codebook>                     # 50 drug posts for ask_model.py check
     pilot.py score   --dir data/sct/pilot --codebook <codebook> [--repeat-db <second run>]
     pilot.py repeat  --dir data/sct/pilot                                                # repeat.db, for a second run of the model
 
@@ -38,6 +39,7 @@ SEED = 20261225
 POOL = {"drug": 1200, "other": 1200}   # posts the model reads, by whether they name a main drug
 AUDIT_AUTHORS, AUDIT_MIN_DRUG = 50, 25
 FLAGGED, RANDOM_POSTS = 900, 100        # posts to code: enough for most fields to have 30 examples
+CHECKED = 50                            # posts with a drug report, for another model to check
 REPEATED = 100                          # of the flagged ones, for the second run
 MIN_ALPHA, MIN_SCORE, MIN_TRUE = 0.67, 0.80, 30
 
@@ -245,6 +247,24 @@ def draw(folder: Path, codebook: Path, size: int = FLAGGED) -> None:
     print(f"{len(picked)} flagged and {len(loose)} random posts, {len(people)} authors with {sum(len(p['posts']) for p in people)} posts")
 
 
+def check_sample(folder: Path, codebook: Path) -> None:
+    """drug_check.json: CHECKED of the coded posts with a drug report, spread over the drugs and what the extraction says
+    each did, for ask_model.py check. Chances are known, so the scores can stand for every flagged post with a report."""
+    out = folder / "drug_check.json"
+    if out.exists():
+        sys.exit(f"{out} exists: the check is drawn once")
+    groups, _ = load_codebook(codebook)
+    weights = json.loads((folder / "weights.json").read_text())["weights"]
+    with read_only(folder / "pilot.db") as conn:
+        found = model_facts(conn, groups)
+    kind = lambda p, d: "improved" if f"improved on {d}" in found[p] else "not improved" if any(f"{r} on {d}" in found[p] for r in COUNTED) else "no CDS effect"  # noqa: E731
+    flags = {p: {f"{d}: {kind(p, d)}" for d in DRUGS if f"took {d}" in found[p]} for p in sorted(weights)}
+    flags = {p: f for p, f in flags.items() if f}
+    picked = pick(flags, {p: 1 / weights[p] for p in flags}, CHECKED, random.Random(json.loads((folder / "design.json").read_text())["seed"] + 3))
+    out.write_text(json.dumps({"weights": {p: 1 / chance for p, chance in picked.items()}}) + "\n")
+    print(f"{len(picked)} of {len(flags)} posts with a drug report")
+
+
 def repeat(folder: Path) -> None:
     """repeat.db: 100 of the posts to be coded, with nothing extracted, for a second run of the model. Give
     run_extraction.py another --work folder, or its cache answers with the first run's replies."""
@@ -316,6 +336,19 @@ def direction_accuracy(eli: dict, model: dict, weights: dict[str, float]) -> dic
     return {"improved_recall": good["value"], "not_improved_recall": rest["value"]} if good and rest else None
 
 
+def compare_drugs(truth: dict[str, set[str]], other: dict[str, set[str]], weights: dict[str, float]) -> dict:
+    """How another coder's drug answers hold up against ``truth``. "same result" is over each drug either says was taken."""
+    out = {}
+    for f in (*(f"took {d}" for d in DRUGS), "CDS-symptom effect", "improved", "not improved"):
+        pairs = [(t, o, weights[p]) for p in weights for t, o in zip(answers(f, truth[p]), answers(f, other[p]))]
+        out[f] = {"true_examples": sum(t for t, _, _ in pairs), "precision": weighted_share([(t, w) for t, o, w in pairs if o]),
+                  "recall": weighted_share([(o, w) for t, o, w in pairs if t])}
+    about = lambda true, d: {x for x in true if x.endswith(f" {d}")}  # noqa: E731  "took d", and its result if counted
+    out["same result"] = weighted_share([(about(truth[p], d) == about(other[p], d), weights[p]) for p in weights for d in DRUGS
+                                         if about(truth[p], d) or about(other[p], d)])
+    return out
+
+
 def changed(first: dict[str, set[str]], second: dict[str, set[str]], fields: list[str]) -> dict:
     """How often a second run of the model gives a post a different answer."""
     both = sorted(first.keys() & second.keys())
@@ -356,6 +389,10 @@ def score(folder: Path, codebook: Path, repeat_db: Path | None) -> None:
         with read_only(repeat_db) as conn:
             sct_data.require_complete(conn, DRUGS)
             report["second_run"] = changed(model, model_facts(conn, groups), fields)
+    if checked := [e for e in map(json.loads, (folder / "codes.jsonl").read_text().splitlines()) if e["kind"] == "checked"]:
+        truth, chosen = {e["post_id"]: facts({}, e["took"], groups) for e in checked}, json.loads((folder / "drug_check.json").read_text())["weights"]
+        report["drug_check"] = {"by": checked[0]["by"], "posts": len(checked), "extraction": compare_drugs(truth, model, chosen),
+                                "coding": compare_drugs(truth, eli, chosen)}
     events = [json.loads(line) for line in (folder / "codes.jsonl").read_text().splitlines()]
     mismatches = author_mismatches([e for e in events if e["kind"] == "author"], people, drawn["audit"])
     report["author_mismatches"] = mismatches
@@ -375,7 +412,7 @@ def main() -> None:
     c.add_argument("--out", required=True, type=Path)
     c.add_argument("--after", nargs="*", type=Path, default=[], help="Folders of earlier pilots, whose authors are left out")
     c.add_argument("--pool", type=int, help="Posts to draw that name a drug, and as many that don't (default 1200)")
-    for name in ("repeat", "draw", "score"):
+    for name in ("repeat", "draw", "check-sample", "score"):
         p = sub.add_parser(name)
         p.add_argument("--dir", required=True, type=Path)
         if name != "repeat":
@@ -388,6 +425,8 @@ def main() -> None:
         corpus(args.db, args.reading, args.out, tuple(args.after), args.pool)
     elif args.command == "repeat":
         repeat(args.dir)
+    elif args.command == "check-sample":
+        check_sample(args.dir, args.codebook)
     elif args.command == "draw":
         draw(args.dir, args.codebook, args.posts)
     else:
