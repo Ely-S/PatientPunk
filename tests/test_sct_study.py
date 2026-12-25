@@ -145,6 +145,7 @@ def e(domain="daydreams", direction="improved", attribution="target", after=Fals
     ([e(direction="mixed")], "mixed"),
     ([e(direction="no_change"), e(attribution="stack")], "no change"),
     ([e(attribution="unclear")], "not credited"),
+    ([e(direction="worsened", attribution="stack")], "not credited"),
     ([e(attribution="other compound")], "no CDS symptom"),
     ([], "no CDS symptom"),
 ])
@@ -165,6 +166,8 @@ def test_side_effects_and_verdicts_are_kept_beside_the_outcome():
     ([(1, "a", {HAS: "reports"}), (2, "b", {"daydreams": "reports"})], HAS),  # a later post that says nothing changes nothing
     ([(1, "a", {HAS: "denies"})], NOT),
     ([(1, "a", {HAS: "reports", SUSPECTS: "reports"})], HAS),
+    ([(1, "a", {HAS: "denies", SUSPECTS: "reports"})], SUSPECTS),
+    ([(1, "a", {HAS: "reports", NOT: "reports"})], NOT),
 ])
 def test_status_is_the_latest_statement(posts, status):
     assert authors.cds_status(posts) == status
@@ -244,7 +247,7 @@ def study(tmp_path):
         n = conn.execute("SELECT COUNT(*) FROM posts").fetchone()[0]
         conn.execute("INSERT OR IGNORE INTO users VALUES (?, 'SCT', 0)", (user,))
         conn.execute("INSERT INTO posts (post_id, user_id, body_text, post_date, scraped_at) VALUES (?, ?, 'x', 1700000000, 0)", (f"p{n}", user))
-        conn.execute("INSERT INTO post_runs VALUES (3, ?)", (f"p{n}",))
+        conn.executemany("INSERT INTO post_runs VALUES (?, ?)", [(3, f"p{n}"), (4, f"p{n}")])
         if drug:
             rid = conn.execute("INSERT INTO treatment_reports (run_id, post_id, user_id, drug_id, sentiment, signal_strength) VALUES (1, ?, ?, ?, 'neutral', 'n/a')",
                                (f"p{n}", user, drug)).lastrowid
@@ -303,9 +306,52 @@ def test_analysis_finds_what_was_planted(study, tmp_path):
 def test_a_prediction_the_stricter_count_overturns_is_not_called_supported(study):
     conn, book, _ = study
     people = [authors.Author(f"x{i}", "1", outcomes={"atomoxetine": authors.Outcome("improved" if i < 60 else "no change")}) for i in range(80)]
-    people += [authors.Author(f"y{i}", "1", outcomes={"atomoxetine": authors.Outcome("no CDS symptom", verdict="did nothing")}) for i in range(60)]
+    people += [authors.Author(f"y{i}", "1", outcomes={"atomoxetine": authors.Outcome("no CDS symptom", verdict="did nothing", unhelped=True)}) for i in range(60)]
     first = analysis.predictions(people)[0]
     assert first["stricter_count"]["answer"] != "supported" and first["answer"].startswith("not supported")
+
+
+def test_unread_posts_stop_the_count_and_leave_their_author_out(study, capsys):
+    conn, book, _ = study
+    groups, _ = authors.load_codebook(book)
+    sct_data.require_complete(conn, authors.DRUGS)
+    conn.execute("DELETE FROM post_runs WHERE run_id = 4 AND post_id = (SELECT MIN(post_id) FROM posts WHERE user_id = 'a1')")
+    assert "a1" not in authors.load_authors(conn, groups) and "a2" in authors.load_authors(conn, groups)  # may be a minor
+    conn.execute("DELETE FROM report_runs WHERE report_id <= 5")
+    with pytest.raises(SystemExit, match="unread"):
+        sct_data.require_complete(conn, authors.DRUGS)
+    assert "effects 5 of " in capsys.readouterr().out
+
+
+def test_effects_beyond_cds_count_as_reporting_something():
+    cds = frozenset(["daydreams"])
+    outcome = lambda *e: authors.treatment_outcome([authors.Effect(*e, False)], cds)  # noqa: E731
+    assert outcome("other effect", "improved", "target").reported and not outcome("daydreams", "improved", "other compound").reported
+
+
+def test_side_effects_are_named_and_rare_ones_not_counted():
+    def person(i, *symptoms):
+        return authors.Author(f"x{i}", "1", effects={"atomoxetine": [authors.Effect("side effect", "worsened", "target", False, s) for s in symptoms]})
+    people = [person(i, "nauseous all day", "upset stomach") for i in range(30)] + [person(30, "racing heart"), person(31, "purple toes")]
+    found = analysis.side_effects(people, "atomoxetine")
+    assert (found["nausea or stomach problems"]["k"], found["nausea or stomach problems"]["n"]) == (30, 32)
+    rare = {"shown": "reported by fewer than 10"}
+    assert found["heart rate or blood pressure"] == rare == found["another side effect"]
+    names = {s: next((n for n, p in analysis.SIDE_EFFECTS.items() if p.search(s)), None) for s in
+             ("couldn't sleep", "sleepiness", "loss of appetite", "emotional blunting", "low libido", "evening crash", "sleeping badly", "asleep")}
+    assert list(names.values()) == ["sleep problems", "tiredness or sleepiness", "appetite or weight", "low mood or feeling flat",
+                                    "sexual or urinary problems", "crash as it wears off", "sleep problems", "sleep problems"]
+
+
+def test_a_lone_hidden_harm_count_cannot_be_subtracted():
+    group = lambda name, worse, side: [authors.Author(f"{name}{i}", "1", outcomes={"atomoxetine": authors.Outcome(  # noqa: E731
+        "worsened" if i < worse else "improved" if i < 40 else "mixed", side_effects=i < side)}) for i in range(60)]
+    tables = [analysis.treatment(group(n, w, s), "atomoxetine") for n, w, s in (("a", 3, 2), ("b", 12, 15), ("c", 30, 20))]
+    one, two, three = analysis.protect(tables)
+    assert one["side_effect_of_took"] == {"shown": "reported by fewer than 10"}
+    assert "k" not in two["side_effect_of_took"] and three["side_effect_of_took"]["k"] == 20
+    assert "k" not in two["outcomes_of_cds_effect"]["worsened"] and "k" not in two["outcomes_of_cds_effect"]["mixed"]
+    assert two["outcomes_of_cds_effect"]["mixed or worsened"]["k"] == 32 and three["outcomes_of_cds_effect"]["worsened"]["k"] == 30
 
 
 def test_effect_domains_come_from_the_codebook(study):
@@ -348,16 +394,16 @@ def test_scores_are_weighted_and_small_fields_are_not_validated():
     model = {f"p{i}": {"x"} if i < 30 or i >= 78 else set() for i in range(80)} | {"q": set()}
     weights = {p: 3.0 if p in ("p30", "p31") else 1.0 for p in eli}
     eli["q"] = {"x"}
-    r = pilot.score_fields(["x", "y"], eli, model, weights, ["q"], {p: eli[p] for p in list(eli)[:60]})["x"]
+    r = pilot.score_fields({"x": "theme"}, eli, model, weights, ["q"], {p: eli[p] for p in list(eli)[:60]})["x"]
     assert r["precision"]["value"] == round(30 / 32, 3) and r["recall"]["value"] == round(30 / 44, 3)
     assert (r["self_agreement"], r["result"], r["random_posts"]["model_missed"]) == (1.0, "fails", 1)
-    assert pilot.score_fields(["y"], eli, model, weights, [], {})["y"]["result"].startswith("not validated")
+    assert pilot.score_fields({"y": "theme"}, eli, model, weights, [], {})["y"]["result"].startswith("not validated")
 
 
 def test_facts_of_one_post():
     groups = {"daydreams": "daydreaming", "brain fog": "other symptom", "loses jobs": "daily impact"}
-    assert pilot.facts({"daydreams", "loses jobs", "gone"}, {"atomoxetine": "improved", "methylphenidate": "no CDS symptom"}, groups) == {
-        "any daydreaming symptom", "loses jobs", "took atomoxetine", "took methylphenidate", "CDS-symptom effect", "improved"}
+    assert pilot.facts(dict.fromkeys(["daydreams", "loses jobs", "gone"], "reports"), {"atomoxetine": "improved", "methylphenidate": "no CDS symptom"}, groups) == {
+        "daydreams", "any daydreaming symptom", "loses jobs", "took atomoxetine", "took methylphenidate", "improved on atomoxetine"}
 
 
 def test_pilot_corpus_keeps_only_the_pilot_and_its_context(tmp_path, monkeypatch):

@@ -38,6 +38,7 @@ class PipelineConfig:
     max_upstream_chars: int | None = None  # None = unlimited; truncate upstream comment text to N chars
     max_upstream_depth: int | None = 1  # reply hops that inherit the drug from a parent naming it; None = unlimited
     workers: int = 20                      # ThreadPoolExecutor workers; 1 = sequential
+    personal_use_only: bool = False        # Store only reports whose author took the drug themselves, whatever the signal
     drug: str | None = None                # If set, extract + canonicalize + classify operate on this drug and its synonyms only
     drug_aliases: list[str] | None = None  # If set, use as the alias list directly and skip LLM alias lookup
     drug_excluded_aliases: list[str] | None = None  # Longer compounds that must not count as target mentions

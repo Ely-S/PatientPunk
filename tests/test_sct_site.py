@@ -1,0 +1,245 @@
+"""The website generator, on made-up authors run through the real analysis, so the page and results.json can't drift apart."""
+import copy
+import json
+import random
+import re
+import sqlite3
+import subprocess
+import sys
+import tomllib
+from html.parser import HTMLParser
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "studies" / "sct"))
+
+import analysis  # noqa: E402
+import build_site  # noqa: E402
+from authors import DRUGS, HAS, NOT, SUSPECTS  # noqa: E402
+
+LABELS = {HAS: "status", SUSPECTS: "status", NOT: "status", "daydreams": "daydreaming", "zones out": "daydreaming", "slow thinking": "mental confusion",
+          "tires easily": "low activity", "brain fog": "other symptom", "loses jobs": "daily impact", "time slips away": "theme", "feels <different>": "theme"}
+CODEBOOK = "".join(f'[[label]]\nname = "{n}"\ngroup = "{g}"\nmeans = "Invented: the author says so."\n' for n, g in LABELS.items())
+
+
+def made_up_results(folder: Path) -> dict:
+    """About 400 invented authors with random labels and effects, through analysis.analyse."""
+    book = folder / "codebook.toml"
+    book.write_text(CODEBOOK)
+    rng, conn = random.Random(7), sqlite3.connect(folder / "t.db")
+    conn.row_factory = sqlite3.Row
+    conn.executescript((ROOT / "schema.sql").read_text())
+    conn.executemany("INSERT INTO extraction_runs (run_id, run_at, commit_hash, extraction_type, config) VALUES (?, 0, 'x', ?, '{}')",
+                     [(1, "treatment_sentiment"), (2, "report_effects"), (3, "post_labels"), (4, "demographics")])
+    conn.executemany("INSERT INTO treatment (id, canonical_name) VALUES (?, ?)", list(enumerate(DRUGS, 1)))
+    n = 0
+    for a in range(400):
+        conn.execute("INSERT INTO users VALUES (?, 'SCT', 0)", (f"author{a}",))
+        if a < 60:
+            conn.execute("INSERT INTO user_profiles (user_id, run_id, age, sex, location, ever_minor) VALUES (?, 4, ?, ?, ?, 0)",
+                         (f"author{a}", 20 + a % 40, ("female", "male", "non-binary")[a % 9 // 4], "Canada" if a % 2 else None))
+        status = HAS if a < 160 else SUSPECTS if a < 240 else None
+        for _ in range(rng.choice((1, 3, 8))):
+            n += 1
+            conn.execute("INSERT INTO posts (post_id, user_id, body_text, post_date, scraped_at) VALUES (?, ?, 'x', ?, 0)",
+                         (f"post{n}", f"author{a}", rng.choice((1_500_000_000, 1_640_000_000, 1_750_000_000))))
+            conn.executemany("INSERT INTO post_runs VALUES (?, ?)", [(3, f"post{n}"), (4, f"post{n}")])
+            for i, label in enumerate(list(LABELS)[3:]):
+                if rng.random() < .3 / (i + 1):
+                    conn.execute("INSERT INTO post_labels VALUES (3, ?, ?, ?, 'q')", (f"post{n}", label, "denies" if rng.random() < .1 else "reports"))
+            if status:
+                conn.execute("INSERT INTO post_labels VALUES (3, ?, ?, 'reports', 'q')", (f"post{n}", status))
+            drug = rng.choice((1, 1, 1, 2, 3, None, None))
+            if drug:
+                rid = conn.execute("INSERT INTO treatment_reports (run_id, post_id, user_id, drug_id, sentiment, signal_strength) VALUES (1, ?, ?, ?, 'neutral', 'n/a')",
+                                   (f"post{n}", f"author{a}", drug)).lastrowid
+                conn.execute("INSERT INTO report_runs VALUES (2, ?)", (rid,))
+                domain = rng.choice(("daydreams", "daydreams", "slow thinking", "cds overall", "overall", "side effect"))
+                direction = "worsened" if domain == "side effect" else rng.choices(("improved", "no_change", "worsened", "mixed"), (8, 4, 1 if drug == 1 else 3, 1))[0]
+                conn.execute("INSERT INTO report_effects (report_id, run_id, ordinal, domain, symptom, direction, attribution, quote, after_stopping) VALUES (?, 2, 0, ?, 's', ?, 'target', 'q', 0)",
+                             (rid, domain, direction))
+    conn.commit()
+    results = analysis.analyse(conn, book, {"improved_recall": .9, "not_improved_recall": .9})
+    assert results["authors"] == 400 and results["who"]["age"] and results["treatments"]["atomoxetine"]["by_symptom"]["daydreams"]  # nothing dropped on the way
+    conn.close()
+    return json.loads(json.dumps(results))
+
+
+def made_up_report() -> dict:
+    score = {"value": .9, "low": .82, "high": .95, "posts": 60}
+    fields = [HAS, SUSPECTS, NOT, "brain fog", "loses jobs", "time slips away", "feels <different>", "any daydreaming symptom", "any mental confusion symptom",
+              "any low activity symptom", "daydreams", "mixed", *(f"took {d}" for d in DRUGS), "CDS-symptom effect", "improved", "not improved"]
+    return {"fields": {f: {"result": "passes", "true_examples": 50, "precision": score, "recall": score, "self_agreement": .8} for f in fields},
+            "coded_by": "gpt-6.2-sol"}
+
+
+def made_up_content() -> dict:
+    content = tomllib.loads((ROOT / "studies/sct/site/content_example.toml").read_text())
+    content.update(approved=True, approved_by="Tester", approved_on="2027-02-01")
+    content["site"].update(predictions_url="https://example.org/stamp", personal_stake="Invented stake.", removal_contact="Invented contact.", member_review="Invented review.")
+    content["finding"] += [{"about": d, "title": f"Reports on {d}", "text": "Invented.", "research": "no directly relevant study found", "limits": "Invented.",
+                            "search": {"terms": d, "database": "PubMed", "date": "2027-01-01"}} for d in DRUGS]
+    return content
+
+
+@pytest.fixture(scope="module")
+def results(tmp_path_factory):
+    return made_up_results(tmp_path_factory.mktemp("site"))
+
+
+def site(results, content=None, report=None, draft=False):
+    return build_site.Site(results, tomllib.loads(CODEBOOK), content or made_up_content(), made_up_report() if report is None else report, draft)
+
+
+class Text(HTMLParser):
+    VOID = {"meta", "link", "br"}
+
+    def __init__(self, page):
+        super().__init__()
+        self.text, self.open, self.attrs = "", [], []
+        self.feed(page)
+
+    def handle_starttag(self, tag, attrs):
+        self.attrs += [(tag, *a) for a in attrs]
+        if tag not in self.VOID:
+            self.open.append(tag)
+
+    def handle_endtag(self, tag):
+        assert self.open.pop() == tag
+
+    def handle_data(self, data):
+        self.text += data
+
+
+def test_a_complete_approved_site_builds_and_every_page_follows_the_rules(results, tmp_path):
+    s = site(results)
+    assert s.problems() == []
+    names = build_site.build(s, tmp_path / "out")
+    assert names == ["index.html", "symptoms.html", "who.html", "treatments.html", "questions.html", "methods.html"]  # no trajectory labels: no page
+    for name in names:
+        page = (tmp_path / "out" / name).read_text()
+        read = Text(page)
+        assert read.open == [], name  # every tag closed
+        text = " ".join(read.text.split())
+        assert "not medical advice" in text and "No clinician has reviewed" in text and "sleep, mood and thyroid" in text
+        assert "How it unfolds" not in text and "DRAFT" not in text and "None" not in text and "To be filled in" not in text
+        assert "<script" not in page and not re.search(r"people with (?:cds|sct)", text, re.IGNORECASE)
+        assert not [a for a in read.attrs if a[1] == "src" or (a[0] == "link" and "://" in (a[2] or ""))]  # nothing fetched from elsewhere
+        assert all(re.search(r"\d+ of [\d,]+ authors? \($", text[:m.start()]) for m in re.finditer(r"\d+%; 95% interval", text)), name  # no share without its count
+        assert not re.search(r"\b(?:author|post)\d+\b", text)
+        assert "R/SCT" not in text
+    who = Text((tmp_path / "out" / "who.html").read_text()).text
+    assert who.index("Under 25") < who.index("25 to 34") < who.index("45 or over")
+    assert "feels &lt;different&gt;" in (tmp_path / "out" / "index.html").read_text().lower()
+
+
+def test_a_result_hidden_with_its_neighbour_still_shows_the_two_together(results):
+    changed = copy.deepcopy(results)
+    changed["treatments"]["atomoxetine"]["by_posting_level"]["1"]["outcomes_of_cds_effect"] = analysis.outcomes(
+        analysis.Counter({"improved": 20, "mixed": 4, "worsened": 3, "no change": 13}))
+    changed["who"]["stated"]["age"] = {"shown": "hidden"}
+    pages = build_site.render(site(changed))
+    assert "mixed or worsened: 7 of 40 authors" in pages["treatments.html"]
+    assert "Hidden, to protect a group" in pages["who.html"]
+
+
+def test_treatments_show_both_groups_harm_and_no_change_in_alphabetical_order(results):
+    text = Text(build_site.render(site(results))["treatments.html"]).text
+    page = build_site.render(site(results))["treatments.html"]
+    assert re.findall(r'<h2 id="(\w+)"', page) == sorted(DRUGS)
+    for scope in build_site.SCOPES.values():
+        assert text.count(scope) >= len(DRUGS)
+    assert text.count("Worsened") >= 6 and text.count("No change") >= 6 and "marks 50%" in text and "nothing here ranks them" in text
+
+
+def test_groups_that_disagree_are_flagged(results):
+    changed = copy.deepcopy(results)
+    cells = [changed["treatments"]["atomoxetine"]["main"][s]["outcomes_of_cds_effect"] for s in build_site.SCOPES]
+    cells[0]["improved"], cells[1]["improved"] = analysis.share(60, 100), analysis.share(20, 50)
+    assert "These two groups differ" in build_site.render(site(changed))["treatments.html"]
+    assert not build_site.differ(analysis.share(60, 100), analysis.share(6, 10))
+    assert not build_site.differ(analysis.share(120, 239), analysis.share(69, 151))  # 50% and 46%
+
+
+def test_every_small_cell_state_is_words():
+    cells = [analysis.share(1, 5), analysis.share(6, 12), analysis.share(20, 40), analysis.harm(3, 50), analysis.harm(0, 50), {"shown": "hidden"}, {"shown": "hidden: it would give away a smaller group's count"},
+             *analysis.outcomes(analysis.Counter({"improved": 20, "mixed": 4, "worsened": 3, "no change": 13})).values()]
+    phrases = [build_site.words(c) for c in cells]
+    assert phrases[:4] == ["too few reports to show (fewer than 10 authors)", "6 of 12 authors, too few for a percentage",
+                           "20 of 40 authors (50%; 95% interval 35% to 65%)", "reported, by fewer than 10 authors"]
+    with pytest.raises(ValueError, match="unknown cell"):
+        build_site.words({"shown": "new state"})
+
+
+@pytest.mark.parametrize(("change", "problem"), [
+    (lambda c, r: c.update(approved=False), "isn't approved"),
+    (lambda c, r: c["site"].update(removal_contact=""), "removal_contact is empty"),
+    (lambda c, r: c["site"].update(personal_stake=" "), "personal_stake is empty"),
+    (lambda c, r: r["fields"]["loses jobs"].update(result="fails"), "'loses jobs' would be shown with a count but the pilot says: fails"),
+    (lambda c, r: r["fields"].pop("any daydreaming symptom"), "without_counts: daydreams, zones out"),
+    (lambda c, r: r["fields"]["improved"].update(result="coded once so far"), "coded once so far"),
+    (lambda c, r: r["fields"][HAS].update(result="fails"), f"'{HAS}' would be shown"),
+    (lambda c, r: c["finding"][0].update(research="proves it"), "research must be one of"),
+    (lambda c, r: c["finding"][0].update(citations=[]), "at least one citation"),
+    (lambda c, r: c["finding"][1].update(search={}), "give the search used"),
+    (lambda c, r: c["finding"][0]["paraphrases"][0].pop("checked"), "no checked date"),
+    (lambda c, r: c["finding"].pop(), "has no finding"),
+    (lambda c, r: c["finding"][0].update(text="see https://www.reddit.com/r/x"), "a Reddit link"),
+    (lambda c, r: c["finding"][0].update(text="People with CDS lose jobs"), "say \"r/SCT authors\""),
+    (lambda c, r: c["finding"][0]["citations"][0].update(url="javascript:alert(1)"), "not an https link"),
+    (lambda c, r: c["coding"].update(coded_by="someone else"), "but the pilot's report says 'gpt-6.2-sol'"),
+    (lambda c, r: c["coding"].update(coder_kind=""), "coder_kind must be one of"),
+    (lambda c, r: c["coding"].update(coder_kind="model and person"), "checked_by_hand is empty"),
+])
+def test_what_stops_a_build(results, change, problem):
+    content, report = made_up_content(), made_up_report()
+    change(content, report)
+    found = site(results, content, report).problems()
+    assert len(found) == 1 and problem in found[0], found
+
+
+def test_what_did_not_pass_can_be_described_without_a_number(results):
+    content, report = made_up_content(), made_up_report()
+    for field in ("loses jobs", "took methylphenidate"):
+        report["fields"][field]["result"] = "fails"
+    content["without_counts"] = ["loses jobs", "methylphenidate"]
+    s = site(results, content, report)
+    assert s.problems() == []
+    pages = build_site.render(s)
+    card = next(a for a in pages["index.html"].split("<article")[1:] if "Work is where it shows first" in a)
+    assert "Described without a number" in card and " authors (" not in card
+    section = pages["treatments.html"].split('id="methylphenidate"')[1].split("Three predictions")[0]
+    assert "Described without numbers" in section and "%" not in section and " authors" not in section
+    assert "more report improvement on atomoxetine than on methylphenidate" not in pages["treatments.html"]
+
+
+@pytest.mark.parametrize(("coding", "says", "never"), [
+    ({}, ["gpt-6.1-terra, an AI model", "checked against another AI model, not against a person", "gpt-6.2-sol, from the same company", "No person coded the posts",
+          "If both models make the same mistake", "compares that model with itself"], ["a person, coded"]),
+    ({"coder_kind": "model and person", "checked_by_hand": "Eli recoded 60 posts."}, ["A person checked part of it. Eli recoded 60 posts.", "another AI model"], ["No person coded"]),
+    ({"coder_kind": "person", "coded_by": "Eli"}, ["Eli, a person, coded", "not that someone else would agree"], ["another AI model", "same company"]),
+])
+def test_methods_say_who_really_coded(results, coding, says, never):
+    content, report = made_up_content(), made_up_report()
+    content["coding"].update(coding)
+    report["coded_by"] = content["coding"]["coded_by"]
+    text = " ".join(Text(build_site.render(site(results, content, report))["methods.html"]).text.split())
+    assert all(s in text for s in says) and not any(s in text for s in never)
+
+
+def test_the_command_refuses_then_drafts_and_removes_stale_pages(results, tmp_path):
+    (tmp_path / "results.json").write_text(json.dumps(results))
+    (tmp_path / "codebook.toml").write_text(CODEBOOK)
+    out = tmp_path / "out"
+    command = [sys.executable, str(ROOT / "studies/sct/build_site.py"), "--results", str(tmp_path / "results.json"), "--codebook", str(tmp_path / "codebook.toml"),
+               "--content", str(ROOT / "studies/sct/site/content_example.toml"), "--out", str(out)]
+    refused = subprocess.run(command, capture_output=True, text=True)
+    assert refused.returncode and "Not built" in refused.stderr and not out.exists()
+    out.mkdir()
+    (out / "how-it-unfolds.html").write_text("old")
+    assert subprocess.run([*command, "--draft"], capture_output=True, text=True).returncode == 0
+    pages = {p.name: p.read_text() for p in out.glob("*.html")}
+    assert "how-it-unfolds.html" not in pages and all("DRAFT: not approved" in p for p in pages.values())
+    assert "not validated" in pages["index.html"] and "To be filled in by Eli" in pages["methods.html"]

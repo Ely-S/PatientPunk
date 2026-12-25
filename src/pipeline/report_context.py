@@ -197,9 +197,9 @@ def extract_with_split(
         return {batch[i].report_id: value for i, value in per_item.items()}, dropped
     except (LLMParseError, LLMContentFilteredError) as e:  # one blocked item must not lose the rest of its batch
         if len(batch) == 1:
-            log.warning(f"Skipping report {batch[0].report_id}: {e}")
+            log.warning(f"Skipping report {batch[0].report_id}: {type(e).__name__}")  # not the message: it can quote a post
             return {}, 0
-        log.warning(f"Unusable reply for a batch of {len(batch)}; splitting. {e}")
+        log.warning(f"Unusable reply for a batch of {len(batch)}; splitting. {type(e).__name__}")
         mid = len(batch) // 2
         left, dropped_left = extract_with_split(client, batch[:mid], step, model, call)
         right, dropped_right = extract_with_split(client, batch[mid:], step, model, call)

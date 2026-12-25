@@ -22,6 +22,33 @@ STATED_MINOR = re.compile(
     rf"|[\(\[]\s*(?:{_NUM}\s*[mf]|[mf]\s*{_NUM})\s*[\)\]]", re.IGNORECASE)
 
 
+MAX_UNREAD = 0.005  # the largest share of items the model may have failed to read
+
+
+def minors(conn: sqlite3.Connection) -> set[str]:
+    """Authors who ever stated an age under 18, plus those with an item the demographics step could not read:
+    their age claims are incomplete, so they can't be ruled out."""
+    unread = {i["user_id"] for i in usable_items(conn)
+              if not conn.execute("SELECT 1 FROM demographics_post_runs WHERE post_id = ?", (i["post_id"],)).fetchone()}
+    return unread | {u for (u,) in conn.execute("SELECT user_id FROM user_profiles_latest WHERE ever_minor = 1")}
+
+
+def require_complete(conn: sqlite3.Connection, drugs: tuple[str, ...]) -> None:
+    """Stop when the model left more than a few items unread: a missing answer must never count as "no"."""
+    ids = {i["post_id"] for i in usable_items(conn)}
+    ran = lambda kind: {p for (p,) in conn.execute(  # noqa: E731
+        "SELECT post_id FROM post_runs JOIN extraction_runs USING (run_id) WHERE extraction_type = ?", (kind,))}
+    reports = [(r, p) for r, p in conn.execute(
+        f"SELECT MAX(tr.report_id), tr.post_id FROM treatment_reports tr JOIN treatment t ON t.id = tr.drug_id "
+        f"WHERE lower(t.canonical_name) IN ({', '.join('?' * len(drugs))}) GROUP BY tr.post_id, tr.drug_id", drugs) if p in ids]
+    read = {r for (r,) in conn.execute("SELECT report_id FROM report_runs JOIN extraction_runs USING (run_id) WHERE extraction_type = 'report_effects'")}
+    unread = {"demographics": (len(ids - ran("demographics")), len(ids)), "labels": (len(ids - ran("post_labels")), len(ids)),
+              "effects": (sum(r not in read for r, _ in reports), len(reports))}
+    print("Not read by the model: " + ", ".join(f"{name} {k} of {n}" for name, (k, n) in unread.items()))
+    if any(k > MAX_UNREAD * n for k, n in unread.values()):
+        sys.exit(f"More than {MAX_UNREAD:.1%} unread in a step. Run run_extraction.py again before counting anything.")
+
+
 def level(items: int) -> str:
     return LEVELS[0] if items == 1 else LEVELS[1] if items < 5 else LEVELS[2] if items < 20 else LEVELS[3]
 

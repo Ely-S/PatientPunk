@@ -6,6 +6,7 @@ Written before any result existed. The output has counts only: no usernames, pos
 """
 import argparse
 import json
+import re
 from collections import Counter
 from itertools import combinations
 from pathlib import Path
@@ -13,9 +14,28 @@ from pathlib import Path
 from authors import (CDS_GROUPS, COUNTED, DRUGS, HAS, NOT_STATED, SUSPECTS, Author, cds_domains, load_authors, load_codebook,
                      treatment_outcome)
 from scipy.stats import binomtest
-from sct_data import LEVELS, PERIODS, read_only
+from sct_data import LEVELS, PERIODS, read_only, require_complete
 
 ALPHA = 0.05
+# Side effects by name, fixed before any result: the common ones on the three drugs' labels. The first match counts.
+SIDE_EFFECTS = {name: re.compile(pattern, re.IGNORECASE) for name, pattern in {
+    "suicidal thoughts": r"suicid|self.?harm",
+    "psychosis or mania": r"psycho(sis|tic)|hallucinat|paranoi|\bmani[ac]",
+    "chest pain or fainting": r"chest|faint(?!ly)|syncope",
+    "heart rate or blood pressure": r"heart|pulse|palpitat|tachycard|blood pressure|hypertens",
+    "liver problems": r"liver|jaundice",
+    "sleep problems": r"insomnia|sleepless|(sleep|sleeping)\b(?!i)|nightmare|dreams",
+    "tiredness or sleepiness": r"tired|fatigue|sleepi|drows|sedat|letharg|exhaust",
+    "nausea or stomach problems": r"nause|vomit|stomach|constipat|diarrh|digest|gastr|bowel",
+    "appetite or weight": r"appetite|weight|hunger|eating",
+    "anxiety or agitation": r"anxi|panic|agitat|restless|jitter|nervous|on edge",
+    "irritability or anger": r"irritab|anger|angry|rage|aggress",
+    "low mood or feeling flat": r"depress|low mood|sad|blunt|numb|flat|zombie|emotion|anhedon",
+    "sexual or urinary problems": r"sex|libido|erect|ejacul|orgasm|testic|urin|\bpee",
+    "headache or dizziness": r"headache|migraine|dizz|lighthead",
+    "dry mouth or sweating": r"dry mouth|thirst|sweat",
+    "crash as it wears off": r"crash|wear(s|ing)? off|come.?down|rebound",
+}.items()}
 MIN_COUNT, MIN_PERCENT = 10, 30
 
 
@@ -45,6 +65,29 @@ def outcomes(results: Counter) -> dict:
     return table
 
 
+def hide_harm(table: dict, cell: str) -> None:
+    """Hide one harm count, and in an outcomes table everything it could be worked out from."""
+    hidden = {"shown": "hidden: it would give away a smaller group's count"}
+    if cell == "outcomes_of_cds_effect":
+        o = table[cell]
+        both = o["mixed"]["k"] + o["worsened"]["k"]
+        table[cell] = o | {"worsened": hidden, "mixed": {"shown": "given together with worsened"}, "mixed or worsened": share(both, o["worsened"]["n"])}
+    else:
+        table[cell] = hidden
+
+
+def protect(parts: list[dict]) -> list[dict]:
+    """Treatment tables whose groups add up to a published total: when one group alone has a hidden harm count, hide
+    the next smallest too, or subtraction would give it."""
+    rare = "reported by fewer than 10"
+    for cell in ("side_effect_of_took", "outcomes_of_cds_effect"):
+        value = lambda t: t[cell]["worsened"] if cell == "outcomes_of_cds_effect" else t[cell]  # noqa: E731
+        if sum(value(t)["shown"] == rare for t in parts) == 1:
+            if known := [t for t in parts if "k" in value(t)]:
+                hide_harm(min(known, key=lambda t: value(t)["k"]), cell)
+    return parts
+
+
 def who(counts: Counter, n: int) -> dict:
     """A table about who people are: counts under 10 are hidden too, as one total when there are several."""
     shown = {value: share(k, n) for value, k in counts.most_common() if k >= MIN_COUNT}
@@ -68,15 +111,16 @@ def corrected(k: int, n: int, accuracy: dict | None) -> float | None:
     return round(min(1.0, max(0.0, (k / n + accuracy["not_improved_recall"] - 1) / gain)), 4) if gain > 0 else None
 
 
-def treatment(authors: list[Author], drug: str, accuracy: dict | None = None) -> dict:
-    """One drug among ``authors``: outcomes, and every denominator the plan asks for."""
+def treatment(authors: list[Author], drug: str, accuracy: dict | None = None, among: int | None = None) -> dict:
+    """One drug among ``authors``: outcomes, and every denominator the plan asks for. ``among`` replaces the number
+    of authors when they were picked for having taken it."""
     took = [a.outcomes[drug] for a in authors if drug in a.outcomes]
     results = Counter(o.result for o in took)
     effect = sum(results[r] for r in COUNTED)
     unnamed = Counter(o.verdict for o in took if o.result not in COUNTED and o.verdict)
-    any_outcome = sum(1 for o in took if o.result != "no CDS symptom" or o.verdict or o.side_effects)
+    any_outcome = sum(o.reported for o in took)
     return {
-        "took": share(len(took), len(authors)),
+        "took": share(len(took), among or len(authors)),
         "any_outcome_of_took": share(any_outcome, len(took)),
         "cds_effect_of_took": share(effect, len(took)),
         "outcomes_of_cds_effect": outcomes(results),
@@ -88,6 +132,16 @@ def treatment(authors: list[Author], drug: str, accuracy: dict | None = None) ->
         "side_effect_of_improved": harm(sum(o.side_effects for o in took if o.result == "improved"), results["improved"]),
         "not_counted": {r: share(results[r], len(took)) for r in ("combination only", "after stopping only", "not credited")},
     }
+
+
+def side_effects(authors: list[Author], drug: str) -> dict:
+    """Authors who name each side effect the drug gave them. Rare ones are named without a count."""
+    took = [a for a in authors if drug in a.effects]
+    named = Counter()
+    for a in took:
+        named.update({next((name for name, pattern in SIDE_EFFECTS.items() if pattern.search(e.symptom)), "another side effect")
+                      for e in a.effects[drug] if e.domain == "side effect" and e.direction == "worsened" and e.attribution == "target" and not e.after_stopping})
+    return {name: harm(k, len(took)) for name, k in named.most_common() if len(took) >= MIN_COUNT or name != "another side effect"}
 
 
 def symptom_table(authors: list[Author], drug: str, domains: list[str]) -> dict:
@@ -104,7 +158,7 @@ def predictions(authors: list[Author]) -> list[dict]:
     def one_drug(drug: str, strict: bool) -> tuple[int, int]:
         k = n = 0
         for o in (a.outcomes[drug] for a in authors if drug in a.outcomes):
-            unhelped = strict and o.verdict in ("did nothing", "made things worse", "mixed")
+            unhelped = strict and o.unhelped
             n += o.result in COUNTED or unhelped
             k += o.result == "improved" and not unhelped
         return k, n
@@ -167,29 +221,38 @@ def analyse(conn, codebook: Path, accuracy: dict | None = None) -> dict:
     profiles = [r for r in conn.execute("SELECT user_id, age, sex, location FROM user_profiles_latest") if r[0] in ids]
     conditions = Counter(name for user, name in conn.execute(
         "SELECT user_id, condition_name FROM conditions_latest WHERE condition_type = 'illness'") if user in ids)
+    age = Counter("under 25" if r[1] < 25 else "25 to 34" if r[1] < 35 else "35 to 44" if r[1] < 45 else "45 or over" for r in profiles if r[1])
+    sex = Counter(r[2] for r in profiles if r[2])
+
+    def treated(drug: str) -> dict:
+        main = {scope: treatment(people, drug, accuracy) for scope, people in scopes.items()}
+        protect([main["say they have CDS"], main["suspect CDS"]])  # they add up to "have or suspect"
+        by_level = [treatment([a for a in authors if a.level == l], drug) for l in LEVELS]
+        by_period = [treatment([a for a in authors if a.effect_period.get(drug) == p], drug, among=sum(p in a.active for a in authors)) for p in PERIODS]
+        return {"main": main,
+                "repeated_with": {name: treatment(people, drug) for name, people in varied.items()},
+                "by_posting_level": dict(zip(LEVELS, protect(by_level))), "by_period": dict(zip(PERIODS, protect(by_period))),
+                "side_effects": side_effects(authors, drug),
+                "by_symptom": symptom_table(authors, drug, [s.lower() for s in symptoms] + ["cds overall"])}
+
     return {
         "authors": len(authors),
         "status": {s: share(sum(a.status == s for a in authors), len(authors)) for s in (HAS, SUSPECTS, NOT_STATED)},
         "predictions": predictions(authors),
         "predictions_repeated_in_have_or_suspect": predictions(either),
-        "treatments": {drug: {
-            "main": {scope: treatment(people, drug, accuracy) for scope, people in scopes.items()},
-            "repeated_with": {name: treatment(people, drug) for name, people in varied.items()},
-            "by_posting_level": {l: treatment([a for a in authors if a.level == l], drug) for l in LEVELS},
-            "by_period": {p: treatment([a for a in authors if a.effect_period.get(drug) == p], drug) for p in PERIODS},
-            "by_symptom": symptom_table(authors, drug, [s.lower() for s in symptoms] + ["cds overall"]),
-        } for drug in DRUGS},
+        "treatments": {drug: treated(drug) for drug in DRUGS},
         "labels": {scope: label_table(people, groups) for scope, people in scopes.items() if scope != "all eligible r/SCT authors"},
         "labels_by_posting_level": {l: label_table([a for a in either if a.level == l], groups) for l in LEVELS},
         "labels_by_period": {p: label_table([a for a in either if a.period == p], groups) for p in PERIODS},
         "symptoms_together": together(either, symptoms),
         "who": {
-            "age": who(Counter("under 25" if r[1] < 25 else "25 to 34" if r[1] < 35 else "35 to 44" if r[1] < 45 else "45 or over"
-                               for r in profiles if r[1]), len(authors)),
-            "sex": who(Counter(r[2] for r in profiles if r[2]), len(authors)),
+            "age": who(age, len(authors)),
+            "sex": who(sex, len(authors)),
             "country": who(Counter(r[3].split(" / ")[0] for r in profiles if r[3]), len(authors)),
             "conditions": who(conditions, len(authors)),
-            "stated": {"age": share(sum(1 for r in profiles if r[1]), len(authors)), "sex": share(sum(1 for r in profiles if r[2]), len(authors))},
+            # The total is left out when it would give away a hidden small count.
+            "stated": {name: share(sum(c.values()), len(authors)) if min(c.values(), default=0) >= MIN_COUNT else {"shown": "hidden"}
+                       for name, c in (("age", age), ("sex", sex))},
         },
     }
 
@@ -203,6 +266,7 @@ def main() -> None:
     args = parser.parse_args()
     accuracy = json.loads(args.accuracy.read_text()) if args.accuracy else None
     with read_only(args.db) as conn:
+        require_complete(conn, DRUGS)
         args.out.write_text(json.dumps(analyse(conn, args.codebook, accuracy), indent=2) + "\n")
     print(f"Wrote {args.out}")
 

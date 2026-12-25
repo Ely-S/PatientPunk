@@ -1,0 +1,481 @@
+"""Build the public website, as plain files, from the study's aggregates and Eli's approved text.
+
+    uv run python studies/sct/build_site.py --results results.json --codebook <codebook.toml> \
+        --content content.toml --report data/sct/pilot/report.json --out site_out [--draft]
+
+results.json comes from analysis.py, report.json from pilot.py score; site/content_example.toml shows the content
+file. Nothing here reads the database. It refuses to build while the content isn't approved or complete, or when a
+number would be shown for something that did not pass the pilot. --draft builds anyway, marks every page DRAFT and
+marks each number that isn't validated.
+"""
+import argparse
+import html
+import json
+import re
+import sys
+import tomllib
+from pathlib import Path
+
+from authors import CDS_GROUPS, DRUGS, HAS, NOT, NOT_STATED, SUSPECTS
+
+STYLE = Path(__file__).parent / "site" / "style.css"
+ALL, EITHER = "all eligible r/SCT authors", "say they have or suspect CDS"
+SCOPES = {ALL: "All eligible r/SCT authors", EITHER: "r/SCT authors who say they have or suspect CDS"}
+LABEL_SCOPES = {"say they have CDS": "r/SCT authors who say they have CDS", "suspect CDS": "r/SCT authors who suspect CDS"}
+STATUSES = (HAS, SUSPECTS, NOT)
+SYMPTOM_GROUPS = (*CDS_GROUPS, "other symptom")
+RESEARCH = ("consistent", "in tension", "mixed or indirect evidence", "no directly relevant study found")
+AGES = ("under 25", "25 to 34", "35 to 44", "45 or over")  # shown youngest first; everything else keeps its order
+CODER_KINDS = ("model", "person", "model and person")
+PAGES = {"index.html": "What it’s like", "symptoms.html": "Symptoms", "how-it-unfolds.html": "How it unfolds",
+         "who.html": "Who reports it", "treatments.html": "What people try", "questions.html": "Open questions", "methods.html": "Methods"}
+RESULT_WORDS = {"improved": "Improved", "no change": "No change", "mixed": "Mixed", "worsened": "Worsened", "mixed or worsened": "Mixed or worsened, together"}
+NEVER = {r"reddit\.com|redd\.it": "a Reddit link", r"\bu/[\w-]{3,}": "a username",
+         r"\b(?:people|patients|adults|children) with (?:cds|sct)\b": 'a claim about "people with CDS" (say "r/SCT authors")'}
+esc = html.escape
+
+
+# ── What may be shown ────────────────────────────────────────────────────────
+
+class Site:
+    def __init__(self, results: dict, codebook: dict, content: dict, report: dict | None, draft: bool) -> None:
+        self.r, self.content, self.report, self.draft = results, content, report or {}, draft
+        self.site = content.get("site", {})
+        self.labels = {l["name"]: l for l in codebook["label"]}
+        self.findings = content.get("finding", [])
+        self.questions = content.get("question", [])
+        self.checked = self.report.get("fields", {})
+        self.no_counts = set(content.get("without_counts", []))
+
+    def coding(self, key: str) -> str:
+        """Who did a step: from the content file, else the pilot's report."""
+        return str(self.content.get("coding", {}).get(key) or self.report.get(key) or "").strip()
+
+    def fields(self, about: str) -> list[str]:
+        """The pilot's fields behind the numbers for a label or a drug."""
+        if about in DRUGS:
+            return [f"took {about}", "CDS-symptom effect", "improved", "not improved"]
+        group = self.labels.get(about, {}).get("group")
+        return [f"any {group} symptom"] if group in CDS_GROUPS else [about]
+
+    def counted(self, about: str) -> bool:
+        return about not in self.no_counts and (about in DRUGS or self.labels[about]["group"] not in self.no_counts)
+
+    def unchecked(self, about: str) -> list[str]:
+        return [f for f in self.fields(about) if self.checked.get(f, {}).get("result") != "passes"]
+
+    def tag(self, about: str) -> str:
+        return ' <span class="tag">not validated</span>' if self.unchecked(about) else ""
+
+    def label_names(self, groups) -> list[str]:
+        """Labels in these groups, most reported first. Those without a number keep the codebook's order, at the end."""
+        table = self.r["labels"]["say they have CDS"]
+        names = [n for n, l in self.labels.items() if l["group"] in groups and n in table]
+        return sorted(names, key=lambda n: -table[n]["reports"].get("k", -1) if self.counted(n) else 2)
+
+    def other_groups(self) -> list[str]:
+        return [g for g in dict.fromkeys(l["group"] for l in self.labels.values()) if g not in ("status", "trajectory", *SYMPTOM_GROUPS)]
+
+    def problems(self) -> list[str]:
+        """Everything that stops this from being published."""
+        out = []
+        if self.content.get("approved") is not True or not self.content.get("approved_by") or not self.content.get("approved_on"):
+            out.append("the content file isn't approved (approved = true, approved_by, approved_on)")
+        out += [f"[site] {key} is empty" for key in ("title", "data_from", "data_to", "predictions_url", "personal_stake", "removal_contact", "member_review")
+                if not str(self.site.get(key) or "").strip()]
+        out += [f"[coding] {key} is empty" for key in ("extracted_by", "themes_read_by", "coded_by") if not self.coding(key)]
+        out += [f"[coding] {key} is {mine!r}, but the pilot's report says {self.report[key]!r}"
+                for key, mine in self.content.get("coding", {}).items() if mine and self.report.get(key) not in (None, "", mine)]
+        if self.coding("coder_kind") not in CODER_KINDS:
+            out.append(f"[coding] coder_kind must be one of {', '.join(CODER_KINDS)}")
+        if self.coding("coder_kind") == "model and person" and not self.coding("checked_by_hand"):
+            out.append("[coding] checked_by_hand is empty: say what the person checked")
+        known = set(self.labels) | {l["group"] for l in self.labels.values()} | set(DRUGS)
+        out += [f"without_counts names {n!r}, which is not a label, group or drug" for n in sorted(self.no_counts - known)]
+        failing: dict[str, list[str]] = {}
+        for about in [*STATUSES, *(n for n, l in self.labels.items() if l["group"] != "status"), *DRUGS]:
+            if about in STATUSES or self.counted(about):
+                for f in self.unchecked(about):
+                    failing.setdefault(f, []).append(about)
+        for f, users in failing.items():
+            out.append(f"{f!r} would be shown with a count but the pilot says: {self.checked.get(f, {}).get('result', 'no result')}"
+                       + ("" if f in STATUSES else f" (fix it, or add to without_counts: {', '.join(users)})"))
+        out += [f"{drug} has no finding, so its page would not say how it relates to research" for drug in DRUGS
+                if drug not in {f.get("about") for f in self.findings}]
+        for n, f in enumerate(self.findings, 1):
+            where = f"finding {n} ({f.get('about', 'no about')})"
+            if f.get("about") not in self.labels and f.get("about") not in DRUGS:
+                out.append(f"{where}: about is not a codebook label or a drug")
+            out += [f"{where}: {key} is empty" for key in ("title", "text", "limits") if not str(f.get(key) or "").strip()]
+            if f.get("research") not in RESEARCH:
+                out.append(f"{where}: research must be one of {', '.join(RESEARCH)}")
+            elif f["research"] == RESEARCH[-1]:
+                if not all((f.get("search") or {}).get(k) for k in ("terms", "database", "date")):
+                    out.append(f"{where}: give the search used (terms, database, date)")
+            elif not f.get("citations"):
+                out.append(f"{where}: give at least one citation")
+            out += [f"{where}: paraphrase {i} has no checked date" for i, p in enumerate(f.get("paraphrases", []), 1) if not p.get("checked")]
+        out += [f"question {n}: {key} is empty" for n, q in enumerate(self.questions, 1) for key in ("title", "plausible", "matters") if not q.get(key)]
+        links = [c.get("url", "") for f in self.findings for c in [*f.get("citations", []), *([f["safety"]] if f.get("safety") else [])]]
+        out += [f"not an https link: {u!r}" for u in [*links, self.site.get("predictions_url") or "https://"] if not str(u).startswith("https://")]
+        text = json.dumps(self.content, ensure_ascii=False, default=str)
+        out += [f"the content file contains {what}: {m[0]!r}" for pattern, what in NEVER.items() if (m := re.search(pattern, text, re.IGNORECASE))]
+        return out
+
+
+# ── Numbers in words ─────────────────────────────────────────────────────────
+
+def percent(x: float) -> str:
+    return f"{x * 100:.0f}%"
+
+
+def words(cell: dict) -> str:
+    """One cell of results.json as a phrase. A percentage always comes with its count and its interval."""
+    match cell.get("shown"):
+        case "percent":
+            return f'{cell["k"]:,} of {cell["n"]:,} authors ({percent(cell["share"])}; 95% interval {percent(cell["low"])} to {percent(cell["high"])})'
+        case "count":
+            return f'{cell["k"]} of {cell["n"]} authors, too few for a percentage'
+        case "too few reports":
+            return "too few reports to show (fewer than 10 authors)"
+        case "reported by fewer than 10":
+            return "reported, by fewer than 10 authors"
+        case "none reported":
+            return "no reports"
+        case "hidden" | "hidden: it would give away a smaller group's count":
+            return "hidden, to protect a group of fewer than 10 authors"
+        case "given together with worsened":
+            return "counted together with worsened"
+    raise ValueError(f"unknown cell in results.json: {cell}")
+
+
+def bar(cell: dict, half: bool = False) -> str:
+    """The share, its interval as a thin line and, where asked, the 50% mark. Decoration: words() says it all."""
+    if cell.get("shown") != "percent":
+        return ""
+    low, high = cell["low"] * 100, cell["high"] * 100
+    return (f'<span class="track" aria-hidden="true"><i style="width:{cell["share"] * 100:.1f}%"></i>'
+            f'<u style="left:{low:.1f}%;width:{high - low:.1f}%"></u>{"<s></s>" if half else ""}</span>')
+
+
+def figure(what: str, cell: dict, half: bool = False) -> str:
+    """``what`` is HTML already."""
+    return f'<div class="fig"><span class="what"><b>{what}</b></span>{bar(cell, half)}<span class="say">{esc(capital(words(cell)))}</span></div>'
+
+
+def differ(a: dict, b: dict) -> bool:
+    """Whether two shares disagree: either lies outside the other's interval."""
+    return (a.get("shown") == b.get("shown") == "percent"
+            and not (a["low"] <= b["share"] <= a["high"] and b["low"] <= a["share"] <= b["high"]))
+
+
+def table(caption: str, head: list[str], rows: list[list[str]]) -> str:
+    """Cells are HTML already."""
+    body = "".join("<tr>" + "".join(f'<th scope="row">{c}</th>' if i == 0 else f"<td>{c}</td>" for i, c in enumerate(row)) + "</tr>" for row in rows)
+    return (f'<p class="cap" aria-hidden="true">{esc(caption)}</p><div class="scroll" tabindex="0" role="region" aria-label="{esc(caption)}"><table aria-label="{esc(caption)}"><thead><tr>'
+            + "".join(f'<th scope="col">{esc(h)}</th>' for h in head) + f"</tr></thead><tbody>{body}</tbody></table></div>")
+
+
+def capital(text: str) -> str:
+    text = text.replace("cds overall", "CDS overall")
+    return text if text.startswith("r/SCT") else text[:1].upper() + text[1:]
+
+
+# ── Findings ─────────────────────────────────────────────────────────────────
+
+def finding_text(f: dict) -> str:
+    said = "".join(f"<li>{esc(p['text'])}</li>" for p in f.get("paraphrases", []))
+    if f.get("search"):
+        s = f["search"]
+        basis = f'<p class="soft">Searched {esc(str(s.get("database", "")))} for “{esc(str(s.get("terms", "")))}” on {esc(str(s.get("date", "")))}.</p>'
+    else:
+        basis = "".join(f'<p class="soft"><a href="{esc(c.get("url", ""))}">{esc(c.get("text", ""))}</a></p>' for c in f.get("citations", []))
+    safety = f.get("safety")
+    return (f"<p>{esc(f.get('text', ''))}</p>"
+            + (f'<h4>What members said, paraphrased</h4><ul class="said">{said}</ul>' if said else "")
+            + f"<h4>Published research: {esc(f.get('research', 'not filled in yet'))}</h4>{basis}"
+            + f"<h4>Limits</h4><p>{esc(f.get('limits', 'Not filled in yet.'))}</p>"
+            + (f'<div class="notice"><p><b>Safety:</b> {esc(safety["text"])} <a href="{esc(safety["url"])}">Official source</a></p></div>' if safety else ""))
+
+
+def label_figures(site: Site, name: str) -> str:
+    if not site.counted(name):
+        return '<p class="soft">Described without a number, because the labels for this did not pass our accuracy check.</p>'
+    alone = site.checked.get(name) if site.labels[name]["group"] in CDS_GROUPS else None  # the pass mark is for the group
+    figures = "".join(figure(capital(LABEL_SCOPES[s]) + site.tag(name), site.r["labels"][s][name]["reports"]) for s in LABEL_SCOPES)
+    denies = [f'Of {LABEL_SCOPES[s]}: {words(site.r["labels"][s][name]["denies"])}.' for s in LABEL_SCOPES
+              if site.r["labels"][s][name]["denies"].get("k")]
+    return figures + (f'<p class="soft">Accuracy check for this symptom on its own: {esc(alone["result"])}.</p>' if alone else "") + (f'<p class="soft">Some say this is not true of them. {esc(" ".join(denies))}</p>' if denies else "")
+
+
+def label_section(site: Site, group: str, title: str, intro: str = "") -> str:
+    cards = ""
+    for name in site.label_names([group]):
+        about = [f for f in site.findings if f.get("about") == name]
+        head = about[0].get("title") or name if about else name
+        cards += (f'<article class="finding"><h3>{esc(capital(head))}</h3><p class="soft">Counted when: {esc(" ".join(site.labels[name]["means"].split()))}</p>'
+                  f"{label_figures(site, name)}{''.join(map(finding_text, about))}</article>")
+    return f"<h2>{esc(title)}</h2>{f'<p>{intro}</p>' if intro else ''}{cards}" if cards else ""
+
+
+def repeats(site: Site, names: list[str], what: str) -> str:
+    """The same counts by posting level and period, which the plan says are shown with every main result."""
+    names = [n for n in names if site.counted(n)]
+    if not names:
+        return ""
+    out = ""
+    for key, caption in (("labels_by_posting_level", "by how many posts and comments the author wrote"), ("labels_by_period", "by when the author last posted")):
+        parts = site.r[key]
+        out += table(f"{what} {caption}", ["", *parts], [[esc(capital(n)), *(esc(words(p[n]["reports"])) for p in parts.values())] for n in names])
+    return (f"<details><summary>Does this hold for people who post a lot, or in earlier years?</summary><p>Among {esc(SCOPES[EITHER])}. "
+            f"People who post more have more chances to mention something.</p>{out}</details>")
+
+
+# ── Pages ────────────────────────────────────────────────────────────────────
+
+def index_page(site: Site) -> str:
+    groups = site.other_groups()
+    sections = "".join(label_section(site, g, capital(g if g != "theme" else "what members describe")) for g in groups)
+    return sections and f"""<p class="lead">What members of the r/SCT community on Reddit say about living with cognitive disengagement syndrome
+        (CDS, formerly called sluggish cognitive tempo or SCT).</p>
+        <p>We count what people chose to write. A number here is the share of authors who mentioned something, not how common it is.
+        Not mentioning something doesn’t mean it is absent.</p>{sections}{repeats(site, site.label_names(groups), 'Reports')}"""
+
+
+def symptoms_page(site: Site) -> str:
+    names = {"daydreaming": "Daydreaming", "mental confusion": "Mental confusion", "low activity": "Low activity"}
+    sections = "".join(label_section(site, g, names[g]) for g in CDS_GROUPS)
+    other = label_section(site, "other symptom", "Also reported", "These are not among the 15 published items. Vague terms such as “brain fog” are kept apart, because people mean different things by them.")
+    pairs = [p for p in site.r["symptoms_together"] if all(site.counted(n) for n in p["pair"])][:15]
+    together = table(f"Pairs reported by at least 10 {SCOPES[EITHER]}", ["Pair", "Same author, at any time", "In the same post"],
+                     [[esc(capital(" + ".join(p["pair"]))), f'{p["authors_ever"]:,} authors',
+                       "fewer than 10 authors" if isinstance(p["authors_same_post"], str) else f'{p["authors_same_post"]:,} authors'] for p in pairs]) if pairs else ""
+    if not sections + other:
+        return ""
+    return f"""<p class="lead">Which symptoms r/SCT authors report, beside the 15 that an international work group found best supported by research.</p>
+        <p>The first three sections follow those 15 items. Each of these groups had to pass our accuracy check as a whole. How a symptom did on its own is given with it.</p>{sections}{other}
+        {f"<h2>Reported together</h2>{together}" if together else ""}{repeats(site, site.label_names(SYMPTOM_GROUPS), 'Symptoms')}"""
+
+
+def unfolds_page(site: Site) -> str:
+    section = label_section(site, "trajectory", "What authors recall")
+    return section and f'<p class="lead">When authors say it began and how it changed.</p><p>This is what people remember, not something measured over time.</p>{section}'
+
+
+def who_page(site: Site) -> str:
+    who = site.r["who"]
+    parts = (("age", "Age"), ("sex", "Sex or gender, in authors’ own terms"), ("country", "Country"), ("conditions", "Other conditions authors say they have"))
+    tables = "".join(f"<h2>{title}</h2>" + (figure("State it at all", who["stated"][key]) if key in who["stated"] else "")
+                     + "".join(figure(esc(capital(value)), cell) for value, cell in sorted(who[key].items(), key=lambda v: AGES.index(v[0]) if v[0] in AGES else len(AGES))) for key, title in parts if who.get(key))
+    status = "".join(figure(text + site.tag(s) * (s != NOT_STATED), site.r["status"][s])
+                     for s, text in ((HAS, "Say they have CDS"), (SUSPECTS, "Suspect they have it"), (NOT_STATED, "Do not say")))
+    return f"""<p class="lead">Who the {site.r['authors']:,} authors behind these pages are, as far as they say.</p>
+        <p>Most never state their age, sex or country, so for them it is unknown. Percentages are of all authors, including those who don’t say. Groups of fewer than
+        10 authors are hidden. Age, sex, country and conditions were not part of the <a href="methods.html">accuracy check</a>.</p>
+        <h2>CDS status</h2>{status}<p class="soft">From each author’s latest statement. Someone who says they had it and recovered counts as having it.</p>{tables}
+        <h2>Who is left out</h2><p>Deleted accounts and bots, authors who say they do not have CDS, everyone who ever states an age under 18,
+        and authors with a post that could not be checked for an age.
+        Most authors state no age, so an unknown number of minors remain.</p>"""
+
+
+def treatment_scope(t: dict) -> str:
+    named, effects = t["no_symptom_named_of_took"], t["outcomes_of_cds_effect"]
+    return (figure("Took it", t["took"]) + figure("Reported any outcome, of those who took it", t["any_outcome_of_took"])
+            + figure("Reported an effect on a CDS symptom, of those who took it", t["cds_effect_of_took"])
+            + "<h4>Of those reporting an effect on a CDS symptom</h4>"
+            + "".join(figure(text, effects[r], half=r == "improved") for r, text in RESULT_WORDS.items() if r in effects)
+            + (f'<p class="soft">Allowing for the labelling mistakes measured in the accuracy check, improved would be about {percent(t["improved_corrected"])}.</p>'
+               if t.get("improved_corrected") is not None else "")
+            + "<h4>Of everyone who took it</h4>" + figure("A CDS symptom improved", t["improved_of_took"], half=True) + figure("Reported a side effect", t["side_effect_of_took"])
+            + "".join(figure(f"{text}, naming no symptom", named[v]) for v, text in
+                      (("helped", "Said it helped"), ("did nothing", "Said it did nothing"), ("made things worse", "Said it made things worse"), ("mixed", "Gave a mixed verdict"))))
+
+
+def drug_section(site: Site, drug: str) -> str:
+    about = "".join(f"<h3>{esc(f.get('title') or 'About these reports')}</h3>{finding_text(f)}" for f in site.findings if f.get("about") == drug)
+    about = f'<div class="finding">{about}</div>' if about else ""
+    if not site.counted(drug):
+        return (f'<h2 id="{drug}">{capital(drug)}</h2><p class="soft">Described without numbers, because the labels for this did not pass our accuracy check.</p>{about}')
+    t = site.r["treatments"][drug]
+    main = t["main"]
+    pair = "".join(f"<div><h3>{esc(title)}</h3>{treatment_scope(main[s])}</div>" for s, title in SCOPES.items())
+    improved = lambda x: x["outcomes_of_cds_effect"]["improved"]  # noqa: E731
+    clash = ('<div class="notice"><p><b>These two groups differ.</b> Neither is the “right” one. Read them side by side.</p></div>'
+             if differ(improved(main[ALL]), improved(main[EITHER])) else "")
+
+    def cells(x: dict) -> list[str]:
+        o = x["outcomes_of_cds_effect"]
+        mixed = f'mixed or worsened: {words(o["mixed or worsened"])}' if "mixed or worsened" in o else words(o["mixed"])
+        return [esc(text) for text in (words(o["improved"]), words(o["no change"]), mixed, words(o["worsened"]))]
+
+    changed = lambda x: ' <span class="tag">differs from the main result</span>' if differ(improved(main[ALL]), improved(x)) else ""  # noqa: E731
+    head = ["Improved", "No change", "Mixed", "Worsened"]
+    again = "".join(table(caption, ["", *head], [[esc(capital(name)) + changed(x), *cells(x)] for name, x in part.items()])
+                    for caption, part in (("Counting symptoms another way", t["repeated_with"]), ("By how many posts and comments the author wrote", t["by_posting_level"]),
+                                          ("By when they reported it", t["by_period"])))
+    by = {s: {"outcomes_of_cds_effect": o} for s, o in t["by_symptom"].items() if o}
+    silent = [s for s, o in t["by_symptom"].items() if not o]
+    left = main[ALL]["not_counted"]
+    harms = "".join(figure(capital(name), x) for name, x in t["side_effects"].items())
+    return f"""<h2 id="{drug}">{capital(drug)}{site.tag(drug)}</h2>{clash}<div class="pair">{pair}</div>{about}
+        <h3>Side effects, of all eligible authors who took it</h3>{harms or '<p class="soft">None reported.</p>'}
+        <p class="soft">Only what authors blamed on this drug while taking it. One author can name several. The official label lists more, including rare ones.</p>
+        <details><summary>{capital(drug)}, symptom by symptom</summary>{table('All eligible r/SCT authors, each symptom on its own', ['Symptom', *head], [[esc(capital(s)), *cells(o)] for s, o in by.items()]) if by else ''}
+        {f'<p class="soft">No reports for: {esc(", ".join(silent).replace("cds overall", "CDS overall"))}.</p>' if silent else ''}</details>
+        <details><summary>Does the result hold when counted differently?</summary><p>All eligible r/SCT authors.</p>{again}</details>
+        <details><summary>Reports not counted above</summary>{figure('Credited only to a combination of drugs', left['combination only'])}
+        {figure('Things got worse only after stopping', left['after stopping only'])}{figure('Not clear which drug did it', left['not credited'])}
+        <p class="soft">Getting worse after stopping can be withdrawal, so it is not counted as a sign that the drug had helped.</p></details>"""
+
+
+def predictions_section(site: Site) -> str:
+    rows = []
+    for p, q in zip(site.r["predictions"], site.r["predictions_repeated_in_have_or_suspect"]):
+        if any(d in p["prediction"] and not site.counted(d) for d in DRUGS):
+            continue
+        both = p.get("authors_reporting_on_both")
+        note = f'<br><span class="soft">Counts only authors whose results on the two drugs differ. Did better on atomoxetine than on methylphenidate, of all who reported on both: {esc(words(both))}.</span>' if both else ""
+        rows.append([esc(p["prediction"]) + note, esc(words(p["estimate"])), f'<b>{esc(capital(p["answer"]))}</b> (p = {p["p_holm"]:.3f})',
+                     f'{esc(words(p["stricter_count"]["estimate"]))}: {esc(p["stricter_count"]["answer"])}', f'{esc(words(q["estimate"]))}: {esc(q["answer"])}'])
+    if not rows:
+        return ""
+    url = site.site.get("predictions_url")
+    stamped = f'<a href="{esc(url)}">publicly time-stamped</a>' if url else "publicly time-stamped"
+    return (f"<h2>Three predictions made in advance</h2><p>These were written down and {stamped} before any of these results existed. Everything else on this site is exploratory. "
+            "“Inconclusive” means these reports can’t settle it either way, not that there was no effect.</p>"
+            + table("Results, corrected for testing three at once", ["Prediction", "Result", "Answer", "Also counting “did nothing” and “worse” that name no symptom", SCOPES[EITHER]], rows))
+
+
+def treatments_page(site: Site) -> str:
+    jump = " · ".join(f'<a href="#{d}">{capital(d)}</a>' for d in sorted(DRUGS))
+    return f"""<p class="lead">What r/SCT authors report about three medicines. These are reports, not evidence that a medicine works.</p>
+        <p>The medicines are in alphabetical order, and nothing here ranks them. The numbers can’t be used to choose between them: different people took them,
+        for different reasons, and nobody was compared with a group taking nothing. Don’t start, stop or change a medicine because of this page. Talk to the person who prescribes it.</p>
+        <p>The upright line on some bars marks 50%. Passing it means only that most of these reports describe improvement. It says nothing about whether the medicine caused it.
+        The thin line along each bar shows the 95% interval. People who felt a strong effect may be more likely to post.</p><p>{jump}</p>
+        {''.join(drug_section(site, d) for d in sorted(DRUGS))}{predictions_section(site)}"""
+
+
+def questions_page(site: Site) -> str:
+    cards = "".join(f'<article class="finding"><h3>{esc(q.get("title", ""))}</h3><h4>Why it is plausible</h4><p>{esc(q.get("plausible", ""))}</p>'
+                    f'<h4>Why it matters to patients</h4><p>{esc(q.get("matters", ""))}</p></article>' for q in site.questions)
+    return cards and f'<p class="lead">Things members report that we found no directly relevant study of, and that may be worth a clinical one.</p>{cards}'
+
+
+def todo(site: Site, key: str, what: str) -> str:
+    text = str(site.site.get(key) or "").strip()
+    return f"<p>{esc(text)}</p>" if text else f'<p class="todo"><b>To be filled in by Eli:</b> {what}</p>'
+
+
+def who_coded(site: Site) -> tuple[str, str, str]:
+    """(who did the work, how the labels were checked, the name of the agreement column), as the study was actually coded."""
+    kind, maker, coder, reader = (esc(site.coding(k)) for k in ("coder_kind", "extracted_by", "coded_by", "themes_read_by"))
+    made = f"<p>{maker or 'A language model'}, an AI model, read every post and labelled it. The themes came from a first reading of a sample of posts by {reader or 'a reader not filled in yet'}.</p>"
+    if kind not in CODER_KINDS:
+        return made, '<p class="todo"><b>To be filled in:</b> who coded the posts that the labels were checked against.</p>', "Coder’s agreement with their own earlier coding"
+    if kind == "person":
+        return (made + "<p>One person coded the posts used to check the labels. There was no second coder.</p>",
+                f"<p>{coder}, a person, coded a sample of posts without seeing the model’s answers, then some of them again at least two weeks later. "
+                "The agreement figure shows that this coding is consistent, not that someone else would agree.</p>", "Coder’s agreement with their own earlier coding")
+    hand = (f"<p><b>A person checked part of it.</b> {esc(site.coding('checked_by_hand')) or 'What they checked still needs to be filled in.'}</p>" if kind == "model and person"
+            else "<p><b>No person coded the posts or checked the labels.</b></p>")
+    return (made + hand,
+            f"<p><b>The labels were checked against another AI model, not against a person.</b> {coder}, from the same company as the model that made the labels, coded a sample of posts "
+            "without seeing the first model’s answers. If both models make the same mistake, this check does not show it. A high score means the two models agree, which is weaker than being right.</p>"
+            f"<p>The checking model also coded some posts twice. The agreement figure compares that model with itself: it shows that its answers are stable, not that they are correct.</p>"
+            + (hand if kind == "model and person" else ""), "Checking model’s agreement with itself")
+
+
+def methods_page(site: Site) -> str:
+    score = lambda x: f'{x["value"]:.2f} ({x["low"]:.2f} to {x["high"]:.2f})' if x else "not measured"  # noqa: E731
+    did, checked, agreement = who_coded(site)
+    rows = [[esc(capital(f)), esc(r["result"]), str(r["true_examples"]), score(r["precision"]), score(r["recall"]),
+             "not measured" if r["self_agreement"] is None else f'{r["self_agreement"]:.2f}'] for f, r in site.checked.items()]
+    accuracy = (table("How the labels did in the accuracy check", ["What was labelled", "Result", "True examples", "Precision", "Recall", agreement], rows)
+                if rows else '<p class="todo">The accuracy check has not been run yet.</p>')
+    meanings = "".join(f'<li><b>{esc(capital(n))}</b> ({esc(l["group"])}): {esc(" ".join(l["means"].split()))}</li>' for n, l in site.labels.items())
+    period = f'{esc(str(site.site.get("data_from") or "?"))} to {esc(str(site.site.get("data_to") or "?"))}'
+    return f"""<p class="lead">How the numbers were made, how they were checked and what they can’t show.</p>
+        <h2>What this can and can’t show</h2><p>We count what people chose to write on r/SCT. “40% of authors mention brain fog” does not mean that 40% of people who have CDS have brain fog,
+        and “most reports of a medicine are positive” does not mean it works. CDS has no official diagnosis, and authors’ statements about themselves were not verified.</p>
+        <h2>Who did this</h2><p>This is a citizen science project run by one person. No clinician took part.</p>{did}
+        {todo(site, "personal_stake", "any personal stake, such as having CDS or taking one of the medicines studied.")}
+        <h2>Data</h2><p>Posts and comments on r/SCT from {period}, by {site.r['authors']:,} eligible authors. Reddit and the r/SCT community gave permission, and an IRB approved the study.
+        Posts deleted after the data was collected were kept.</p>
+        <h2>Counting</h2><ul><li>Each author counts once, however much they write.</li><li>The model labelled each post from a fixed codebook and had to give the author’s own words for every label.</li>
+        <li>For a medicine, only effects the author credits to it alone are counted. If a symptom improved at one time and not at another, that is “mixed”.</li>
+        <li>In a group of fewer than 10 authors, no number is shown. From 10 to 29, only the count. From 30, a percentage. Reported harms are always named, even when rare.</li>
+        <li>The 95% interval shows how far a share could move by chance alone, treating these authors as a sample of people who might post. It doesn’t cover labelling mistakes or who chooses to post.</li></ul>
+        <h2>How the labels were checked</h2>{checked}<p>Precision is the share of the labels that the check agreed with. Recall is the share of the check’s labels that were found.
+        A label passes at 0.80 for both, and 0.67 for agreement. Single symptoms and single results did not have to pass on their own, only their group or, for results, improved and not improved.</p>{accuracy}
+        <h2>What the labels mean</h2><details><summary>All definitions</summary><ul>{meanings}</ul></details>
+        <h2>Member review</h2>{todo(site, "member_review", "how many members replied, what changed and what they still dispute.")}
+        <h2>Privacy and removal</h2><p>This site shows totals and paraphrases only: no usernames, links to posts or quotes. If you posted on r/SCT and want your posts left out, you can ask,
+        and the counts and pages will be rebuilt without them.</p>{todo(site, "removal_contact", "how members should ask for removal. Eli needs to choose the contact.")}"""
+
+
+# ── Building ─────────────────────────────────────────────────────────────────
+
+BUILDERS = {"index.html": index_page, "symptoms.html": symptoms_page, "how-it-unfolds.html": unfolds_page, "who.html": who_page,
+            "treatments.html": treatments_page, "questions.html": questions_page, "methods.html": methods_page}
+
+
+def render(site: Site) -> dict[str, str]:
+    """{file name: page} for the pages that have something to show."""
+    bodies = {name: body for name, build_page in BUILDERS.items() if (body := build_page(site))}
+    title = esc(site.site.get("title") or "r/SCT study")
+    checked_by = {"model": "labelled by an AI model and checked against another, not a person", "model and person": "labelled by an AI model and checked against another, and in part by a person",
+                  "person": "labelled by an AI model and checked against one person’s coding"}.get(site.coding("coder_kind"), "labelled by an AI model")
+    pages = {}
+    for name, body in bodies.items():
+        nav = "".join(f'<li><a href="{n}"{" aria-current=page" if n == name else ""}>{PAGES[n]}</a></li>' for n in bodies)
+        pages[name] = f"""<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">{'<meta name="robots" content="noindex">' if site.draft else ''}
+<title>{'DRAFT: ' if site.draft else ''}{esc(PAGES[name])} | {title}</title><link rel="stylesheet" href="style.css"></head>
+<body><a class="skip" href="#main">Skip to the content</a>
+{'<p class="draft">DRAFT: not approved, not for sharing. Numbers may be wrong.</p>' if site.draft else ''}
+<header class="site"><div class="wrap"><p>{title}</p><nav aria-label="Pages"><ul>{nav}</ul></nav></div></header>
+<main class="wrap" id="main"><h1>{esc(PAGES[name])}</h1>
+<div class="notice"><p><b>These are self-reports, not medical advice.</b> No clinician has reviewed this site.</p>
+<p>Problems like these can have other causes. Ask a clinician about ruling out sleep, mood and thyroid problems, among others.</p></div>
+{body}</main>
+<footer><div class="wrap">Counted from what r/SCT authors chose to write, {checked_by}. <a href="methods.html">Methods, limits and removal requests</a></div></footer>
+</body></html>
+"""
+    return pages
+
+
+def build(site: Site, out: Path) -> list[str]:
+    pages = render(site)
+    out.mkdir(parents=True, exist_ok=True)
+    for name in PAGES:  # a page that lost its data must not linger from an earlier build
+        (out / name).unlink(missing_ok=True)
+    for name, page in pages.items():
+        (out / name).write_text(page, encoding="utf-8")
+    (out / "style.css").write_text(STYLE.read_text(encoding="utf-8"), encoding="utf-8")
+    return list(pages)
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    parser.add_argument("--results", required=True, type=Path)
+    parser.add_argument("--codebook", required=True, type=Path)
+    parser.add_argument("--content", required=True, type=Path)
+    parser.add_argument("--report", type=Path, help="The pilot's report.json. Without it nothing counts as validated")
+    parser.add_argument("--out", required=True, type=Path)
+    parser.add_argument("--draft", action="store_true", help="Build in spite of what is missing, with DRAFT on every page")
+    args = parser.parse_args()
+    toml = lambda path: tomllib.loads(path.read_text(encoding="utf-8"))  # noqa: E731
+    site = Site(json.loads(args.results.read_text()), toml(args.codebook), toml(args.content),
+                json.loads(args.report.read_text()) if args.report else None, args.draft)
+    problems = site.problems()
+    for problem in problems:
+        print(f"- {problem}", file=sys.stderr)
+    if problems and not args.draft:
+        sys.exit(f"Not built: {len(problems)} thing(s) to fix. --draft builds a marked draft.")
+    print(f"{f'DRAFT, {len(problems)} thing(s) to fix: ' if args.draft else ''}wrote {', '.join(build(site, args.out))} to {args.out}")
+
+
+if __name__ == "__main__":
+    main()

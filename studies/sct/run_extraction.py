@@ -13,10 +13,12 @@ import sys
 import time
 from pathlib import Path
 
+import sct_data
 from authors import DRUGS, effect_domains
 
 ROOT = Path(__file__).resolve().parents[2]
 BATCH = "20"
+EXTRACTION_MODEL = "gpt-6.1-terra"
 
 
 def commands(db: Path, codebook: Path, work: Path) -> list[tuple[str, list[str]]]:
@@ -25,7 +27,7 @@ def commands(db: Path, codebook: Path, work: Path) -> list[tuple[str, list[str]]
     for drug in DRUGS:
         exclude = ["--drug-exclude-file", "drug_files/dexmethylphenidate.txt"] if drug == "methylphenidate" else []
         steps.append((f"{drug} reports", ["src/run_sentiment_pipeline.py", "--db", db, "--output-dir", work / drug,
-                                          "--drug-file", f"drug_files/{drug}.txt", *exclude, "--workers", "8"]))
+                                          "--drug-file", f"drug_files/{drug}.txt", *exclude, "--personal-use-only", "--workers", "8"]))
         steps.append((f"{drug} effects", ["src/run_effects_pipeline.py", "--db", db, "--drug", drug, "--batch-size", BATCH,
                                           "--domains-file", work / "effect_domains.txt"]))
     return steps
@@ -36,12 +38,12 @@ def main() -> None:
     parser.add_argument("--db", required=True, type=Path)
     parser.add_argument("--codebook", required=True, type=Path)
     parser.add_argument("--work", required=True, type=Path)
-    parser.add_argument("--only", nargs="*", help="Run only steps whose name contains one of these")
+    parser.add_argument("--only", nargs="*", help="Run only steps whose name contains one of these; the check that everything was read is skipped")
     args = parser.parse_args()
     db, codebook, work = (p.resolve() for p in (args.db, args.codebook, args.work))
     work.mkdir(parents=True, exist_ok=True)
     (work / "effect_domains.txt").write_text(effect_domains(codebook), encoding="utf-8")
-    env = os.environ | {"LLM_PROVIDER": "codex", "MODEL_FAST": "gpt-6-luna", "MODEL_STRONG": "gpt-6-luna", "CODEX_EFFORT": "medium",
+    env = os.environ | {"LLM_PROVIDER": "codex", "MODEL_FAST": EXTRACTION_MODEL, "MODEL_STRONG": EXTRACTION_MODEL, "CODEX_EFFORT": "medium",
                         "LLM_CACHE": "1", "LLM_CACHE_DIR": str(work / "cache")}
     for name, command in commands(db, codebook, work):
         if args.only and not any(part in name for part in args.only):
@@ -52,6 +54,10 @@ def main() -> None:
         print(f"{name}: {'done' if code == 0 else f'FAILED ({code}), see {log.name}'} in {time.time() - started:.0f}s", flush=True)
         if code:
             sys.exit(code)
+    if not args.only:
+        with sct_data.read_only(db) as conn:
+            sct_data.require_complete(conn, DRUGS)  # a post nobody read must not pass for one that says nothing
+        print("every post and report has been read")
 
 
 if __name__ == "__main__":

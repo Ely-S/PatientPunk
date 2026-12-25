@@ -8,7 +8,7 @@ from collections import defaultdict
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from sct_data import PERIODS, usable_items
+from sct_data import PERIODS, minors, usable_items
 
 DRUGS = ("atomoxetine", "lisdexamfetamine", "methylphenidate")
 CDS_GROUPS = ("daydreaming", "mental confusion", "low activity")  # the 15 published items
@@ -24,6 +24,7 @@ class Effect:
     direction: str            # improved, worsened, no_change, mixed
     attribution: str = "target"
     after_stopping: bool = False
+    symptom: str = ""
 
 
 @dataclass(frozen=True)
@@ -32,6 +33,8 @@ class Outcome:
     result: str               # one of COUNTED, or why it isn't: see treatment_outcome
     side_effects: bool = False
     verdict: str | None = None  # "helped", "did nothing", "made things worse" or "mixed", naming no symptom
+    reported: bool = False      # any effect at all, CDS symptom or not
+    unhelped: bool = False      # any such verdict of "did nothing" or "made things worse", for the stricter predictions
 
 
 @dataclass
@@ -46,6 +49,7 @@ class Author:
     denies: set[str] = field(default_factory=set)
     post_labels: list[set[str]] = field(default_factory=list)             # labels reported in the same post
     period: str = PERIODS[0]                                              # of their latest item
+    active: set[str] = field(default_factory=set)                         # every period they wrote in
 
 
 def load_codebook(path: Path) -> tuple[dict[str, str], dict[str, str]]:
@@ -71,8 +75,8 @@ def _symptom_result(directions: set[str]) -> str:
 
 
 def treatment_outcome(effects: list[Effect], cds: frozenset[str]) -> Outcome:
-    """The plan's table. Not counted: "combination only" (credited only together with another drug), "after
-    stopping only", "not credited" (the author doesn't say which drug did it) and "no CDS symptom"."""
+    """The plan's table. Not counted: "combination only" (improved, but only together with another drug), "after
+    stopping only", "not credited" (any other CDS effect the author doesn't credit to this drug) and "no CDS symptom"."""
     on_drug = [e for e in effects if not e.after_stopping]
     target = [e for e in on_drug if e.attribution == "target"]
     side_effects = any(e.domain == "side effect" and e.direction == "worsened" for e in target)
@@ -89,26 +93,27 @@ def treatment_outcome(effects: list[Effect], cds: frozenset[str]) -> Outcome:
             result = "mixed"
         else:
             result = next(r for r in ("improved", "worsened", "no change") if r in results)
-    elif any(e.attribution == "stack" and e.domain in cds for e in on_drug):
+    elif any(e.attribution == "stack" and e.direction == "improved" and e.domain in cds for e in on_drug):
         result = "combination only"
-    elif any(e.after_stopping and e.domain in cds for e in effects):
+    elif any(e.after_stopping and e.attribution == "target" and e.domain in cds for e in effects):
         result = "after stopping only"
-    elif any(e.attribution == "unclear" and e.domain in cds for e in on_drug):
+    elif any(e.attribution in ("stack", "unclear") and e.domain in cds for e in effects):
         result = "not credited"
     else:
         result = "no CDS symptom"
-    return Outcome(result, side_effects, verdict)
+    return Outcome(result, side_effects, verdict, any(e.attribution != "other compound" for e in effects),
+                   bool(verdicts & {"no_change", "worsened"}))
 
 
 def cds_status(posts: list[tuple[int, str, dict[str, str]]]) -> str:
-    """The latest statement, from (date, post id, {label: stance}). Denying having it counts as not having it."""
+    """The latest statement, from (date, post id, {label: stance}). In one post, saying they don't have it comes first,
+    and denying having it counts as that only when the post doesn't also suspect it ("not diagnosed, but I think so")."""
     for _, _, labels in sorted(posts, key=lambda p: p[:2], reverse=True):
-        if labels.get(HAS) == "reports":
-            return HAS
-        if labels.get(NOT) == "reports" or labels.get(HAS) == "denies":
+        for status in (NOT, HAS, SUSPECTS):
+            if labels.get(status) == "reports":
+                return status
+        if labels.get(HAS) == "denies":
             return NOT
-        if labels.get(SUSPECTS) == "reports":
-            return SUSPECTS
     return NOT_STATED
 
 
@@ -116,13 +121,14 @@ def load_authors(conn: sqlite3.Connection, groups: dict[str, str], cds: frozense
     """Every eligible author. Left out: deleted accounts and bots, anyone who ever states an age under 18, and
     anyone who says they don't have CDS. ``cds`` are the effect domains that count as CDS symptoms."""
     cds = cds or cds_domains(groups)
-    minors = {u for (u,) in conn.execute("SELECT user_id FROM user_profiles_latest WHERE ever_minor = 1")}
-    items = [i for i in usable_items(conn) if i["user_id"] not in minors]
+    left_out = minors(conn)
+    items = [i for i in usable_items(conn) if i["user_id"] not in left_out]
     by_post = {i["post_id"]: i for i in items}
     authors: dict[str, Author] = {}
     for i in sorted(items, key=lambda i: (i["post_date"], i["post_id"])):
         author = authors.setdefault(i["user_id"], Author(i["user_id"], i["level"]))
         author.period = i["period"]
+        author.active.add(i["period"])
 
     labels = defaultdict(dict)
     for post_id, label, stance in conn.execute("SELECT post_id, label, stance FROM post_labels_latest"):
@@ -151,11 +157,11 @@ def load_authors(conn: sqlite3.Connection, groups: dict[str, str], cds: frozense
         author = authors[item["user_id"]]
         author.effects.setdefault(drug, [])
         author.effect_period[drug] = item["period"]
-    for report_id, domain, direction, attribution, stopped in conn.execute(
-            "SELECT report_id, domain, direction, attribution, after_stopping FROM report_effects_latest_all"):
+    for report_id, domain, direction, attribution, stopped, symptom in conn.execute(
+            "SELECT report_id, domain, direction, attribution, after_stopping, symptom FROM report_effects_latest_all"):
         if report_id in reports:
             item, drug = reports[report_id]
-            authors[item["user_id"]].effects[drug].append(Effect(domain, direction, attribution, bool(stopped)))
+            authors[item["user_id"]].effects[drug].append(Effect(domain, direction, attribution, bool(stopped), symptom or ""))
     for author in authors.values():
         author.outcomes = {drug: treatment_outcome(effects, cds) for drug, effects in author.effects.items()}
     return {u: a for u, a in authors.items() if a.status != NOT}
