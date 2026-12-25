@@ -72,7 +72,7 @@ def made_up_report() -> dict:
     fields = [HAS, SUSPECTS, NOT, "brain fog", "loses jobs", "time slips away", "feels <different>", "any daydreaming symptom", "any mental confusion symptom",
               "any low activity symptom", "daydreams", "mixed", *(f"took {d}" for d in DRUGS), "CDS-symptom effect", "improved", "not improved"]
     return {"fields": {f: {"result": "passes", "true_examples": 50, "precision": score, "recall": score, "self_agreement": .8} for f in fields},
-            "coded_by": "gpt-6.2-sol"}
+            "coded_by": "gpt-6.1-terra"}
 
 
 def made_up_content() -> dict:
@@ -189,7 +189,7 @@ def test_every_small_cell_state_is_words():
     (lambda c, r: c["finding"][0].update(text="see https://www.reddit.com/r/x"), "a Reddit link"),
     (lambda c, r: c["finding"][0].update(text="People with CDS lose jobs"), "say \"r/SCT authors\""),
     (lambda c, r: c["finding"][0]["citations"][0].update(url="javascript:alert(1)"), "not an https link"),
-    (lambda c, r: c["coding"].update(coded_by="someone else"), "but the pilot's report says 'gpt-6.2-sol'"),
+    (lambda c, r: c["coding"].update(coded_by="someone else"), "but the pilot's report says 'gpt-6.1-terra'"),
     (lambda c, r: c["coding"].update(coder_kind=""), "coder_kind must be one of"),
     (lambda c, r: c["coding"].update(coder_kind="model and person"), "checked_by_hand is empty"),
 ])
@@ -216,7 +216,7 @@ def test_what_did_not_pass_can_be_described_without_a_number(results):
 
 
 @pytest.mark.parametrize(("coding", "says", "never"), [
-    ({}, ["gpt-6.1-terra, an AI model", "checked against another AI model, not against a person", "gpt-6.2-sol, from the same company", "No person coded the posts",
+    ({}, ["gpt-6-luna, an AI model", "checked against another AI model, not against a person", "gpt-6.1-terra, from the same company", "No person coded the posts",
           "If both models make the same mistake", "compares that model with itself"], ["a person, coded"]),
     ({"coder_kind": "model and person", "checked_by_hand": "Eli recoded 60 posts."}, ["A person checked part of it. Eli recoded 60 posts.", "another AI model"], ["No person coded"]),
     ({"coder_kind": "person", "coded_by": "Eli"}, ["Eli, a person, coded", "not that someone else would agree"], ["another AI model", "same company"]),

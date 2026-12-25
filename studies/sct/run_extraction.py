@@ -18,7 +18,7 @@ from authors import DRUGS, effect_domains
 
 ROOT = Path(__file__).resolve().parents[2]
 BATCH = "20"
-EXTRACTION_MODEL = "gpt-6.1-terra"
+EXTRACTION_MODEL = "gpt-6-luna"
 
 
 def commands(db: Path, codebook: Path, work: Path) -> list[tuple[str, list[str]]]:

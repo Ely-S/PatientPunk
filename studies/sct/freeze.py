@@ -60,7 +60,7 @@ def prompts(codebook: Path) -> dict[str, str]:
 
 
 def _setting(script: str, pattern: str) -> str:
-    """A setting a script fixes inside its code. Read from the source: importing sol.py would change this process's settings."""
+    """A setting a script fixes inside its code. Read from the source: importing ask_model.py would change this process's settings."""
     match = re.search(pattern, (HERE / script).read_text(encoding="utf-8"), re.MULTILINE)
     if not match:
         sys.exit(f"{script} no longer sets what freeze.py looks for: {pattern}")
@@ -73,9 +73,9 @@ def settings() -> dict:
             "extraction_model": run_extraction.EXTRACTION_MODEL,
             "extraction_effort": _setting("run_extraction.py", r'"CODEX_EFFORT": "([^"]+)"'),
             "extraction_batch_size": int(run_extraction.BATCH),
-            "reading_and_coding_model": _setting("sol.py", r'^MODEL = "([^"]+)"'),
-            "reading_and_coding_effort": os.environ.get("SOL_EFFORT") or _setting("sol.py", r'"SOL_EFFORT", "([^"]+)"'),
-            "reading_and_coding_batch_size": int(_setting("sol.py", r"^POSTS_PER_CALL = (\d+)")),
+            "coding_model": _setting("ask_model.py", r'^MODEL = "([^"]+)"'),
+            "coding_effort": os.environ.get("ASK_EFFORT") or _setting("ask_model.py", r'"ASK_EFFORT", "([^"]+)"'),
+            "coding_batch_size": int(_setting("ask_model.py", r"^POSTS_PER_CALL = (\d+)")),
             "parent_chars": DEFAULT_PARENT_CHARS, "solo_above_chars": DEFAULT_SOLO_ABOVE_CHARS, "codex": _run("codex", "--version")}
 
 

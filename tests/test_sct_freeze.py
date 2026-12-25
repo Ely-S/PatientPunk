@@ -139,7 +139,7 @@ def git(monkeypatch):
     """A clean checkout and a known Codex; ``status`` is what git reports as uncommitted."""
     state = {"status": "", "rev-parse": "c" * 40, "--version": "codex 1"}
     monkeypatch.setattr(freeze, "_run", lambda *command: state[command[1]])
-    monkeypatch.delenv("SOL_EFFORT", raising=False)
+    monkeypatch.delenv("ASK_EFFORT", raising=False)
     return state
 
 
@@ -148,19 +148,19 @@ def test_freeze_then_verify_lists_only_what_changed(codebook, db, tmp_path, git,
     manifest = freeze.write(codebook, db, out)
     what = manifest["frozen"]
     used = what["settings"]
-    assert (used["extraction_model"], used["extraction_effort"], used["extraction_batch_size"]) == ("gpt-6.1-terra", "medium", 20)
-    assert used["reading_and_coding_model"] == "gpt-6.2-sol" and used["reading_and_coding_effort"] and used["codex"] == "codex 1"
-    assert {"uv.lock", "schema.sql", "drug_files/dexmethylphenidate.txt", "studies/sct/sol.py", "src/pipeline/labels.py"} <= what["files"].keys()
+    assert (used["extraction_model"], used["extraction_effort"], used["extraction_batch_size"]) == ("gpt-6-luna", "medium", 20)
+    assert used["coding_model"] == "gpt-6.1-terra" and used["coding_effort"] and used["codex"] == "codex 1"
+    assert {"uv.lock", "schema.sql", "drug_files/dexmethylphenidate.txt", "studies/sct/ask_model.py", "src/pipeline/labels.py"} <= what["files"].keys()
     assert len(what["prompts"]) == 10 and len(manifest["combined_sha256"]) == 64
     assert freeze.verify(codebook, out) == []
     with pytest.raises(SystemExit, match="never overwritten"):
         freeze.write(codebook, db, out)
 
     git["--version"] = "codex 2"
-    monkeypatch.setenv("SOL_EFFORT", "low")
+    monkeypatch.setenv("ASK_EFFORT", "low")
     codebook.write_text(book().replace('means = "m"', 'means = "n"', 1))
     assert freeze.verify(codebook, out) == ["codebook: sha256 changed", "prompts: labels changed", "settings: codex changed from codex 1 to codex 2",
-                                            f"settings: reading_and_coding_effort changed from {used['reading_and_coding_effort']} to low"]
+                                            f"settings: coding_effort changed from {used['coding_effort']} to low"]
     edited = json.loads(out.read_text())
     edited["frozen"]["settings"]["extraction_batch_size"] = 5
     out.write_text(json.dumps(edited))

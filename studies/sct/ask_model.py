@@ -1,8 +1,8 @@
-"""gpt-6.2-sol reads for themes, and codes the pilot the way coding_page.py asks a person to.
+"""A model reads for themes, and codes the pilot the way coding_page.py asks a person to.
 
-    sol.py read  --dir data/sct/reading --codebook <codebook>               # 100 items, then batches of 25
-    sol.py merge --dir data/sct/reading --codebook <codebook>               # group them into 12 to 20 themes
-    sol.py code  --dir data/sct/pilot --codebook <codebook> --what posts    # or again, or authors
+    ask_model.py read  --dir data/sct/reading --codebook <codebook>               # 100 items, then batches of 25
+    ask_model.py merge --dir data/sct/reading --codebook <codebook>               # group them into 12 to 20 themes
+    ask_model.py code  --dir data/sct/pilot --codebook <codebook> --what posts    # or again, or authors
 
 Post text goes to Codex and nowhere else. Every step appends dated events to a log (log_sol.jsonl, codes.jsonl) in the
 local pages' format, each marked with the model. Finished work is skipped, so a stopped command can be rerun.
@@ -16,7 +16,7 @@ from concurrent.futures import ThreadPoolExecutor
 from itertools import batched
 from pathlib import Path
 
-os.environ.update(LLM_PROVIDER="codex", CODEX_EFFORT=os.environ.get("SOL_EFFORT", "high"), LLM_CACHE="1")
+os.environ.update(LLM_PROVIDER="codex", CODEX_EFFORT=os.environ.get("ASK_EFFORT", "medium"), LLM_CACHE="1")
 
 import sct_data  # noqa: E402,F401  (puts src/ on the path)
 from authors import CDS_GROUPS, DRUGS, NOT_STATED, load_codebook  # noqa: E402
@@ -24,7 +24,7 @@ from coding_page import RESULTS  # noqa: E402
 from local_page import Log  # noqa: E402
 from reading_page import BATCH, FIRST, finished, themes  # noqa: E402
 
-MODEL = "gpt-6.2-sol"
+MODEL = "gpt-6.1-terra"  # the theme reading and merge of December 2026 were done by gpt-6.2-sol at high effort
 POSTS_PER_CALL = 10
 AGAIN = 300
 ROOT = Path(__file__).resolve().parents[2]

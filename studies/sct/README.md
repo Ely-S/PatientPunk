@@ -5,8 +5,8 @@ affects daily life, and what they report about atomoxetine, lisdexamfetamine and
 website of aggregated counts. These are counts of what people chose to write, not of how common anything is or how well
 a drug works.
 
-**The theme reading and the validation coding are done by a model, not a person.** `gpt-6.2-sol` reads the posts for themes
-and codes the pilot; `gpt-6.1-terra` does the extraction that is scored against that coding. So precision and recall here
+**The theme reading and the validation coding are done by a model, not a person.** `gpt-6.2-sol` read the posts for
+themes, `gpt-6.1-terra` codes the pilot, and `gpt-6-luna` does the extraction that is scored against that coding. So precision and recall here
 mean agreement with another model from the same company, which may share its mistakes, and "self-agreement" is a model
 repeating itself. Neither is agreement with a person. Anything published has to say so. A person can still read or check a
 subset ([below](#reading-or-checking-by-hand)).
@@ -43,8 +43,8 @@ drawn items run out. `merge` groups the many fine notes into 12 to 20 themes.
 
 ```bash
 uv run python studies/sct/draw_reading.py --db $CORPUS --out $D/reading
-uv run python studies/sct/sol.py read  --dir $D/reading --codebook $BOOK
-uv run python studies/sct/sol.py merge --dir $D/reading --codebook $BOOK
+uv run python studies/sct/ask_model.py read  --dir $D/reading --codebook $BOOK
+uv run python studies/sct/ask_model.py merge --dir $D/reading --codebook $BOOK
 uv run python studies/sct/codebook_tools.py notes --reading $D/reading
 ```
 
@@ -65,9 +65,9 @@ It lists what is missing, and any label whose example shares five words in a row
 uv run python studies/sct/pilot.py corpus --db $CORPUS --reading $D/reading --out $D/pilot
 uv run python studies/sct/run_extraction.py --db $D/pilot/pilot.db --codebook $BOOK --work $D/pilot/work
 uv run python studies/sct/pilot.py draw --dir $D/pilot --codebook $BOOK
-uv run python studies/sct/sol.py code --dir $D/pilot --codebook $BOOK --what posts
-uv run python studies/sct/sol.py code --dir $D/pilot --codebook $BOOK --what again
-uv run python studies/sct/sol.py code --dir $D/pilot --codebook $BOOK --what authors
+uv run python studies/sct/ask_model.py code --dir $D/pilot --codebook $BOOK --what posts
+uv run python studies/sct/ask_model.py code --dir $D/pilot --codebook $BOOK --what again
+uv run python studies/sct/ask_model.py code --dir $D/pilot --codebook $BOOK --what authors
 ```
 
 Then run the extraction a second time on 100 of the posts, in a new work folder so the cache can't answer, and score:
@@ -87,7 +87,7 @@ examples it is "not validated", whatever its score. Fix a failing field and test
 uv run python studies/sct/freeze.py write --codebook $BOOK --db $CORPUS --out $D/freeze.json
 ```
 
-It records both models and their effort, the prompts, scripts, drug lists and codebook, and prints one hash.
+It records the extraction and coding models and their effort, the prompts, scripts, drug lists and codebook, and prints one hash.
 **Eli time-stamps that hash**; the script sends nothing anywhere. Check just before the full run, and again after:
 
 ```bash
@@ -128,7 +128,7 @@ uv run python studies/sct/reading_page.py --dir $D/reading
 
 This writes `log.jsonl` beside the model's log and does not mix with it.
 
-`coding_page.py` writes to the same `codes.jsonl` as `sol.py`, and skips posts already coded there. To check the model's coding,
+`coding_page.py` writes to the same `codes.jsonl` as `ask_model.py`, and skips posts already coded there. To check the model's coding,
 code in a folder of your own:
 
 ```bash
@@ -143,7 +143,7 @@ Posts come in random order, so stopping early still leaves a random subset. No s
 | File | What it does |
 |---|---|
 | `sct_data.py`, `authors.py` | Who counts, and one answer per author |
-| `draw_reading.py`, `sol.py`, `codebook_tools.py` | Draw, read for themes, turn the notes into a codebook |
+| `draw_reading.py`, `ask_model.py`, `codebook_tools.py` | Draw, read for themes, turn the notes into a codebook |
 | `run_extraction.py` | Every extraction step on one database |
 | `pilot.py`, `freeze.py` | Sample, repeat and score; record what the study runs with |
 | `analysis.py`, `recalculate.py`, `build_site.py` | Results, their independent check, the website |
