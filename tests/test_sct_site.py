@@ -212,7 +212,8 @@ def test_what_did_not_pass_can_be_described_without_a_number(results):
     assert "Described without a number" in card and " authors (" not in card
     section = pages["treatments.html"].split('id="methylphenidate"')[1].split("Three predictions")[0]
     assert "Described without numbers" in section and "%" not in section and " authors" not in section
-    assert "more report improvement on atomoxetine than on methylphenidate" not in pages["treatments.html"]
+    listed, answered = pages["treatments.html"].split("Not judged")[1].split("</ul>", 1)
+    assert "more report improvement on atomoxetine than on methylphenidate" in listed and "more report improvement on atomoxetine than on methylphenidate" not in answered
 
 
 @pytest.mark.parametrize(("coding", "says", "never"), [
@@ -250,3 +251,10 @@ def test_the_command_refuses_then_drafts_and_removes_stale_pages(results, tmp_pa
     pages = {p.name: p.read_text() for p in out.glob("*.html")}
     assert "how-it-unfolds.html" not in pages and all("DRAFT: not approved" in p for p in pages.values())
     assert "not validated" in pages["index.html"] and "To be filled in by Eli" in pages["methods.html"]
+
+
+def test_predictions_that_cannot_be_judged_are_listed_without_an_answer(results):
+    content = made_up_content() | {"without_counts": list(DRUGS)}
+    section = Text(build_site.render(site(results, content))["treatments.html"]).text.split("Three predictions made in advance")[1]
+    assert all(p["prediction"] in section for p in results["predictions"]) and "Not judged" in section
+    assert "p =" not in section and "Inconclusive" not in section

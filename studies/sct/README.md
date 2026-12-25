@@ -124,10 +124,12 @@ The run is not repeated at the end, so it can't show whether the model behind th
 **6. Analyse and recalculate.** Both outputs hold counts only.
 
 ```bash
-uv run python studies/sct/analysis.py --db $D/sct_2012-10_2026-10_extracted.db --codebook $BOOK \
-  --accuracy $D/pilot/accuracy.json --out $D/results.json
+uv run python studies/sct/analysis.py --db $D/sct_2012-10_2026-10_extracted.db --codebook $BOOK --out $D/results.json
 uv run python studies/sct/recalculate.py --db $D/sct_2012-10_2026-10_extracted.db --codebook $BOOK --out $D/recalculated.json
 ```
+
+`--accuracy` would add a share improved that allows for labelling mistakes. It is left out: it only covers posts where both models saw an
+effect, and the third pilot showed that reports of no improvement are missed more often than improvements, so it would look more exact than it is.
 
 `recalculate.py` works the published figures out again with separate code.
 

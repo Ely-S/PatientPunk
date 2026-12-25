@@ -329,21 +329,22 @@ def drug_section(site: Site, drug: str) -> str:
 
 
 def predictions_section(site: Site) -> str:
-    rows = []
+    rows, unjudged = [], []
     for p, q in zip(site.r["predictions"], site.r["predictions_repeated_in_have_or_suspect"]):
         if any(d in p["prediction"] and not site.counted(d) for d in DRUGS):
+            unjudged.append(p["prediction"])
             continue
         both = p.get("authors_reporting_on_both")
         note = f'<br><span class="soft">Counts only authors whose results on the two drugs differ. Did better on atomoxetine than on methylphenidate, of all who reported on both: {esc(words(both))}.</span>' if both else ""
         rows.append([esc(p["prediction"]) + note, esc(words(p["estimate"])), f'<b>{esc(capital(p["answer"]))}</b> (p = {p["p_holm"]:.3f})',
                      f'{esc(words(p["stricter_count"]["estimate"]))}: {esc(p["stricter_count"]["answer"])}', f'{esc(words(q["estimate"]))}: {esc(q["answer"])}'])
-    if not rows:
-        return ""
     url = site.site.get("predictions_url")
     stamped = f'<a href="{esc(url)}">publicly time-stamped</a>' if url else "publicly time-stamped"
-    return (f"<h2>Three predictions made in advance</h2><p>These were written down and {stamped} before any of these results existed. Everything else on this site is exploratory. "
-            "“Inconclusive” means these reports can’t settle it either way, not that there was no effect.</p>"
-            + table("Results, corrected for testing three at once", ["Prediction", "Result", "Answer", "Also counting “did nothing” and “worse” that name no symptom", SCOPES[EITHER]], rows))
+    missing = ("<p><b>Not judged:</b> the labels for what a drug did passed too few of our accuracy checks, so we give no answer for these. That says nothing about whether they are true.</p><ul>"
+               + "".join(f"<li>{esc(p)}</li>" for p in unjudged) + "</ul>") if unjudged else ""
+    return (f"<h2>Three predictions made in advance</h2><p>These were written down and {stamped} before any of these results existed. Everything else on this site is exploratory.</p>" + missing
+            + ("<p>“Inconclusive” means these reports can’t settle it either way, not that there was no effect.</p>" if rows else "")
+            + (table("Results, corrected for testing three at once", ["Prediction", "Result", "Answer", "Also counting “did nothing” and “worse” that name no symptom", SCOPES[EITHER]], rows) if rows else ""))
 
 
 def treatments_page(site: Site) -> str:
