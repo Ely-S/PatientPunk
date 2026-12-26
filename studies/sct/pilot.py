@@ -7,6 +7,11 @@
     pilot.py check-sample --dir data/sct/pilot --codebook <codebook>                     # 50 drug posts for ask_model.py check
     pilot.py score   --dir data/sct/pilot --codebook <codebook>
 
+When a model coded the pilot, a person can code some of the same posts, to check the extraction and that model:
+    pilot.py hand-draw  --from data/sct/pilot --dir data/sct/pilot_by_hand --codebook <codebook>
+    coding_page.py      --dir data/sct/pilot_by_hand --codebook <codebook>
+    pilot.py hand-score --from data/sct/pilot --dir data/sct/pilot_by_hand --codebook <codebook>     # at any point
+
 After changing a prompt or the codebook, test on people the first pilot never touched:
     pilot.py corpus  --db <corpus> --reading data/sct/reading --out data/sct/pilot_2 --after data/sct/pilot --pool 2000
 
@@ -28,7 +33,7 @@ from pathlib import Path
 
 import numpy as np
 import sct_data
-from authors import (CDS_GROUPS, COUNTED, DRUGS, NOT, NOT_STATED, Effect, cds_domains, cds_status, load_authors, load_codebook,
+from authors import (CDS_GROUPS, COUNTED, DRUGS, HAS, NOT, NOT_STATED, SUSPECTS, Effect, cds_domains, cds_status, load_authors, load_codebook,
                      treatment_outcome)
 from sct_data import DELETED_USER_ID, LEVELS, STATED_MINOR, read_only, usable_items
 from utilities.alias_matching import compile_alias_pattern
@@ -39,6 +44,7 @@ POOL = {"drug": 1200, "other": 1200}   # posts the model reads, by whether they 
 AUDIT_AUTHORS, AUDIT_MIN_DRUG = 50, 25
 FLAGGED, RANDOM_POSTS = 900, 100        # posts to code: enough for most fields to have 30 examples
 CHECKED = 50                            # posts with a drug report, for another model to check
+BY_HAND, EITHER = 150, "says they have or suspects CDS"
 MIN_ALPHA, MIN_SCORE, MIN_TRUE = 0.67, 0.80, 30
 
 
@@ -372,6 +378,58 @@ def score(folder: Path, codebook: Path) -> None:
     print(f"{len(mismatches)} author mismatches to trace; full report in {folder / 'report.json'}")
 
 
+# ── A person coding some of the same posts ───────────────────────────────────
+
+def with_either(found: dict[str, set[str]]) -> dict[str, set[str]]:
+    return {p: true | {EITHER} if true & {HAS, SUSPECTS} else true for p, true in found.items()}
+
+
+def hand_draw(source: Path, folder: Path, codebook: Path, size: int = BY_HAND) -> None:
+    """``size`` of the pilot's flagged posts, in random order, spread over the main results and the posts with none of
+    them, so that no post stands for hundreds. Every flagged post has a chance, and its new weight is its old one divided
+    by that chance. The first posts of a random order are a random part of it, so stopping early scales all weights
+    alike and changes no share."""
+    if (folder / "items.jsonl").exists():
+        sys.exit(f"{folder / 'items.jsonl'} exists: the sample is drawn once")
+    groups, _ = load_codebook(codebook)
+    weights, coded = json.loads((source / "weights.json").read_text())["weights"], coded_facts(source / "codes.jsonl", "coded", groups)
+    with read_only(source / "pilot.db") as conn:
+        found = model_facts(conn, groups)
+    main_fields = [HAS, SUSPECTS, *(f"any {g} symptom" for g in CDS_GROUPS), *(f"took {d}" for d in DRUGS), "CDS-symptom effect", "improved", "not improved"]
+    flags = {p: {f for f in main_fields if any(answers(f, found[p])) or any(answers(f, coded[p]))} or {"none of these"} for p in sorted(weights)}
+    seed = json.loads((source / "design.json").read_text())["seed"] + 4
+    rng = random.Random(seed)
+    picked = pick(flags, {p: 1 / weights[p] for p in flags}, size, rng)
+    lines = [line for line in (source / "items.jsonl").read_text().splitlines() if json.loads(line)["post_id"] in picked]
+    rng.shuffle(lines)
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "items.jsonl").write_text("".join(line + "\n" for line in lines))
+    (folder / "authors.jsonl").write_text("")
+    (folder / "design.json").write_text(json.dumps({"from": source.name, "seed": seed}) + "\n")
+    (folder / "weights.json").write_text(json.dumps({"weights": {p: 1 / chance for p, chance in picked.items()}, "random": [], "audit": []}) + "\n")
+    print(f"{len(lines)} posts to code")
+
+
+def hand_score(source: Path, folder: Path, codebook: Path) -> None:
+    """The extraction, and the pilot's coder, against the person's codes so far. Without a second coding nothing can pass."""
+    groups, _ = load_codebook(codebook)
+    mine, again = (with_either(coded_facts(folder / "codes.jsonl", kind, groups)) for kind in ("coded", "recoded"))
+    if not mine:
+        sys.exit("nothing coded yet")
+    weights = json.loads((folder / "weights.json").read_text())["weights"]
+    with read_only(source / "pilot.db") as conn:
+        others = {"extraction": model_facts(conn, groups), "coding": coded_facts(source / "codes.jsonl", "coded", groups)}
+    report = {"posts": len(mine), **{who: score_fields({**groups, EITHER: "status"}, mine, with_either(found), weights, [], again) for who, found in others.items()}}
+    out = folder / f"by_hand_{len(mine)}_coded_{len(again)}_again.json"
+    out.write_text(json.dumps(report, indent=2) + "\n")
+    share = lambda x: f"{x['value']:.2f} ({x['low']:.2f} to {x['high']:.2f})" if x else "-"  # noqa: E731
+    for who in others:
+        print(f"\nThe pilot's {who} against {len(mine)} posts coded by hand")
+        for f, r in report[who].items():
+            print(f"{f:45} {r['result']:32} true {r['true_examples']:>3}  precision {share(r['precision']):21} recall {share(r['recall'])}")
+    print(f"\nfull report in {out}")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     sub = parser.add_subparsers(dest="command", required=True)
@@ -387,6 +445,13 @@ def main() -> None:
         p.add_argument("--codebook", required=True, type=Path)
         if name == "draw":
             p.add_argument("--posts", type=int, default=FLAGGED, help=f"Flagged posts to code (default {FLAGGED})")
+    for name in ("hand-draw", "hand-score"):
+        p = sub.add_parser(name)
+        p.add_argument("--from", required=True, type=Path, dest="source", help="The pilot whose posts are coded; only read")
+        p.add_argument("--dir", required=True, type=Path)
+        p.add_argument("--codebook", required=True, type=Path)
+        if name == "hand-draw":
+            p.add_argument("--posts", type=int, default=BY_HAND, help=f"Posts to code (default {BY_HAND})")
     args = parser.parse_args()
     if args.command == "corpus":
         corpus(args.db, args.reading, args.out, tuple(args.after), args.pool)
@@ -394,6 +459,10 @@ def main() -> None:
         check_sample(args.dir, args.codebook)
     elif args.command == "draw":
         draw(args.dir, args.codebook, args.posts)
+    elif args.command == "hand-draw":
+        hand_draw(args.source, args.dir, args.codebook, args.posts)
+    elif args.command == "hand-score":
+        hand_score(args.source, args.dir, args.codebook)
     else:
         score(args.dir, args.codebook)
 

@@ -484,3 +484,38 @@ def test_coding_asks_one_thing_at_a_time_and_comes_back_after_two_weeks(tmp_path
     assert "1 of 2" in app("/", {})[1]
     answer("author-1", "status", nothing=["1"])
     assert log.of("author") == [log.events[-1]] and log.events[-1]["status"] == NOT_STATED
+
+
+def test_a_person_codes_some_of_the_pilot_and_nothing_passes_on_one_coding(study, tmp_path, capsys):
+    conn, book, _ = study
+    source, folder = tmp_path / "pilot", tmp_path / "by_hand"
+    source.mkdir()
+    conn.execute("VACUUM INTO ?", (str(source / "pilot.db"),))
+    groups, _ = pilot.load_codebook(book)
+    found = pilot.model_facts(conn, groups)
+    posts = sorted(found)
+    line = lambda kind, p, **extra: json.dumps({"kind": kind, "post_id": p, "labels": [l for l in found[p] if l in groups], "took": {}, **extra}) + "\n"  # noqa: E731
+    (source / "items.jsonl").write_text("".join(json.dumps({"post_id": p, "text": "t", "replying_to": ""}) + "\n" for p in posts))
+    (source / "codes.jsonl").write_text("".join(line("coded", p) for p in posts))
+    (source / "weights.json").write_text(json.dumps({"weights": dict.fromkeys(posts, 2.0), "random": [], "audit": []}))
+    (source / "design.json").write_text('{"seed": 1}')
+    before = {f.name: f.read_bytes() for f in source.iterdir() if f.suffix != ".db"}
+
+    pilot.hand_draw(source, folder, book, 60)
+    items = [json.loads(l) for l in (folder / "items.jsonl").read_text().splitlines()]
+    weights = json.loads((folder / "weights.json").read_text())["weights"]
+    assert len(items) == len({i["post_id"] for i in items}) == 60 and {i["post_id"] for i in items} == set(weights) and min(weights.values()) >= 2
+    assert all(set(i) == {"post_id", "text", "replying_to"} for i in items)  # nothing a model said
+    with pytest.raises(SystemExit, match="drawn once"):
+        pilot.hand_draw(source, folder, book, 60)
+    with pytest.raises(SystemExit, match="nothing coded"):
+        pilot.hand_score(source, folder, book)
+
+    first = [i["post_id"] for i in items[:40]]  # stopping early
+    (folder / "codes.jsonl").write_text("".join(line("coded", p) for p in first))
+    pilot.hand_score(source, folder, book)
+    report = json.loads((folder / "by_hand_40_coded_0_again.json").read_text())
+    assert report["posts"] == 40 and "passes" not in {r["result"] for who in ("extraction", "coding") for r in report[who].values()}
+    either = report["extraction"][pilot.EITHER]
+    assert either["true_examples"] == sum(bool({HAS, SUSPECTS} & found[p]) for p in first) and either["precision"]["value"] == either["recall"]["value"] == 1
+    assert before == {f.name: f.read_bytes() for f in source.iterdir() if f.suffix != ".db"}
