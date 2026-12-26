@@ -5,7 +5,8 @@
 
 results.json comes from analysis.py, report.json from pilot.py score, group_accuracy.json from group_accuracy.py; site/content_example.toml shows the content
 file. Nothing here reads the database. It refuses to build while the content isn't approved or complete, or when a
-number would be shown for something that did not pass the pilot. --draft builds anyway, marks every page DRAFT and
+number would be shown for something that did not pass the pilot, unless Eli has chosen to show the medicines'
+results as exploratory (medicines_exploratory = true). --draft builds anyway, marks every page DRAFT and
 marks each number that isn't validated.
 """
 import argparse
@@ -16,6 +17,7 @@ import sys
 import tomllib
 from pathlib import Path
 
+from analysis import MIN_COUNT, MIN_PERCENT, harm
 from authors import CDS_GROUPS, DRUGS, NOT_STATED
 from pilot import MIN_ALPHA, MIN_SCORE, MIN_TRUE
 
@@ -37,13 +39,14 @@ CHANGES = (
     "“Says they have CDS” also fits that rule, but we don’t show it by itself.",
     "Different spellings of the same condition are counted as one. CDS itself, and words that name no condition, are left out of “other conditions”.",
     "“Low motivation” first counted as passed, because its precision of 0.7996 was rounded up to 0.80. It is now marked as just missed.",
-    "The number of authors who took each medicine is shown, because those labels passed. What the medicines did is still described without numbers.",
+    "The number of authors who took each medicine is shown, because those labels passed.",
     "When fewer than 10 authors say a symptom is not true of them, we say so without the count.",
     "The pages were made shorter: definitions, research and limits are folded away, and the published symptoms are in one table.",
 )
 CODER_KINDS = ("model", "person", "model and person")
 PAGES = {"index.html": "What it’s like", "symptoms.html": "Symptoms", "how-it-unfolds.html": "How it unfolds",
          "who.html": "Who reports it", "treatments.html": "What people try", "questions.html": "Open questions", "methods.html": "Methods"}
+VERDICTS = {"positive": "Said it helped", "mixed": "Mixed, or said different things at different times", "negative": "Said it didn’t help, or made things worse"}
 RESULT_WORDS = {"improved": "Improved", "no change": "No change", "mixed": "Mixed", "worsened": "Worsened", "mixed or worsened": "Mixed or worsened, together"}
 NEVER = {r"reddit\.com|redd\.it": "a Reddit link", r"\bu/[\w-]{3,}": "a username",
          r"\b(?:people|patients|adults|children) with (?:cds|sct)\b": 'a claim about "people with CDS" (say "r/SCT authors")'}
@@ -51,6 +54,8 @@ esc = html.escape
 
 
 # ── What may be shown ────────────────────────────────────────────────────────
+EXPLORED = ("What the medicines did is shown as exploratory results, although those labels failed our accuracy check, had too few examples or were never checked. "
+            "The plan was to show only what passed. We decided this after seeing the results, and we also chose then how to combine each author’s overall verdicts.")
 PARAPHRASED = "A few posts were read once more by the AI model, to write the paraphrases. The plan allowed two readings per post."
 
 
@@ -66,6 +71,7 @@ class Site:
         self.titles = {f["about"]: f["title"] for f in self.findings if f.get("about") in self.labels and f.get("title")}
         self.checked = self.report.get("fields", {})
         self.no_counts = set(content.get("without_counts", []))
+        self.explore = content.get("medicines_exploratory") is True  # show what the drugs did even though those labels did not pass
 
     def coding(self, key: str) -> str:
         """Who did a step: from the content file, else the pilot's report."""
@@ -408,6 +414,59 @@ def treatment_scope(t: dict) -> str:
                       (("helped", "Said it helped"), ("did nothing", "Said it did nothing"), ("made things worse", "Said it made things worse"), ("mixed", "Gave a mixed verdict"))))
 
 
+def small(k: int) -> bool:
+    return 0 < k < MIN_COUNT
+
+
+def few(cell: dict) -> dict:
+    """No count under 10."""
+    return harm(cell["k"], cell["n"]) if cell.get("k", MIN_COUNT) < MIN_COUNT else cell
+
+
+def exploratory_shares(site: Site, names: dict[str, str], whole: dict, joint: dict) -> str:
+    """Every answer among all authors, then the first one among those who have or suspect CDS. Left out: what would give
+    away a group of under 10, by itself or by subtraction."""
+    first = next(iter(names))
+    a, b = whole[first], joint[first]
+    shown = [first] if any(small(whole[n].get("k", 1)) for n in names) else names
+    apart = "k" in a and "k" in b and not small(a["k"] - b["k"]) and not small((a["n"] - a["k"]) - (b["n"] - b["k"]))
+    return ("".join(figure(names[n], few(whole[n])) for n in shown)
+            + (figure(f"{names[first]}, counting only authors who say they have or suspect CDS{site.group_tag()}", few(b)) if apart else ""))
+
+
+def exploratory_section(site: Site, drug: str) -> str:
+    t = site.r["treatments"][drug]
+    main, said, active = t["main"], t["sentiment"], t["repeated_with"]["without low activity"]["outcomes_of_cds_effect"]
+    title = {n.lower(): site.title(n) for n in site.labels} | {"cds overall": "CDS as a whole"}
+    enough = sorted(((s, o) for s, o in t["by_symptom"].items() if o and o["improved"].get("n", 0) >= MIN_PERCENT), key=lambda x: -x[1]["improved"]["k"])
+    helped = (table(f"What members say {drug} helped with", ["Symptom", "Improved", "Got worse"],
+                    [[esc(title.get(s, capital(s))), *(esc(capital(words(few(o[r])))) for r in ("improved", "worsened"))] for s, o in enough])
+              if enough else '<p class="soft">No symptom was mentioned by enough authors to show.</p>')
+    return (f'<div class="finding"><h3>Exploratory results <span class="tag">not validated</span></h3><p class="soft"><a href="#exploratory">How to read these</a></p>'
+            f'<h4>Overall: did it help with anything?</h4><p class="soft">{esc(capital(words(said[ALL]["verdict_of_took"])))} who took it gave a verdict. The shares are of those authors.</p>'
+            + exploratory_shares(site, VERDICTS, said[ALL], said[EITHER])
+            + "<h4>Reported effectiveness for CDS symptoms</h4>"
+            f'<p class="soft">{esc(capital(words(main[ALL]["cds_effect_of_took"])))} who took it said what it did to a published CDS symptom, or to their CDS as a whole. The shares are of those authors.</p>'
+            + exploratory_shares(site, {r: RESULT_WORDS[r] for r in ("improved", "no change", "mixed", "worsened")}, main[ALL]["outcomes_of_cds_effect"], main[EITHER]["outcomes_of_cds_effect"])
+            + '<p class="soft">Tiredness and low energy count as CDS symptoms here, and can also be side effects. Leaving out all low-activity symptoms gives:</p>'
+            + "".join(figure(f"{RESULT_WORDS[r]}, without low-activity symptoms", few(active[r])) for r in ("improved", "worsened"))
+            + '<h4>What members say it helped with</h4><p class="soft">Each row is out of the authors who said what it did to that symptom. The rest said it was mixed or didn’t change.</p>' + helped + "</div>")
+
+
+def exploratory_intro(site: Site) -> str:
+    score = lambda f: site.checked.get(f, {}).get("recall")  # noqa: E731
+    found = (f' In that check, the labels found {percent(score("CDS-symptom effect")["value"], 1)} of the posts that report such an effect.' if score("CDS-symptom effect") else "")
+    lean = (" They missed reports of no improvement more often than reports of improvement, so the share improved may be too high."
+            if score("improved") and score("not improved") and score("improved")["value"] > score("not improved")["value"] else "")
+    return f"""<h2 id="exploratory">How to read the exploratory results</h2><div class="notice"><p><b>These numbers are not reliable enough to act on.</b> The labels behind them did not pass our accuracy check, or were never checked.
+        They can suggest questions for research. They can’t show that a medicine works.</p></div>
+        <ul><li><b>Overall: did it help with anything?</b> This is about any benefit, not only CDS. Someone whose ADHD improved but whose CDS didn’t can count as helped. So can someone who had side effects or was only partly helped.
+        “Didn’t help” and “made things worse” were labeled together. Nobody has checked these labels.</li>
+        <li><b>Reported effectiveness for CDS symptoms.</b> This counts only effects that an author credits to that medicine alone. These labels did not pass our accuracy check.{found}{lean}</li>
+        <li><b>What members say it helped with.</b> People tend to mention what changed, so a high share doesn’t mean most people who take it would notice this. Symptoms that fewer than {MIN_PERCENT} authors described are left out. Of the symptoms we looked for, the ones most authors say improved come first.</li>
+        <li><b>All of them.</b> Nobody was compared with a group taking nothing. We chose to show these after seeing them.</li></ul>"""
+
+
 def drug_section(site: Site, drug: str) -> str:
     about = "".join(f"<h3>{esc(f.get('title') or 'About these reports')}</h3>{finding_text(f)}{fold('Research and limits', finding_basis(f))}" for f in site.findings if f.get("about") == drug)
     about = f'<div class="finding">{about}</div>' if about else ""
@@ -416,7 +475,9 @@ def drug_section(site: Site, drug: str) -> str:
     if not site.counted(drug):
         passed = site.checked.get(f"took {drug}", {}).get("result") == "passes"
         took = "".join(figure(f"Took it, of {title[:1].lower() + title[1:] if title.startswith('All') else title}{site.group_tag() * (s == EITHER)}", main[s]["took"]) for s, title in SCOPES.items()) if passed else ""
-        return (f'<h2 id="{drug}">{capital(drug)}</h2>{took}<p class="soft">What it did is described without numbers, because the labels for that did not pass our accuracy check. The labels for side effects were not checked at all. '
+        numbers = "Side effects are named without numbers, because the labels for them were not checked at all." if site.explore else \
+            "What it did is described without numbers, because the labels for that did not pass our accuracy check. The labels for side effects were not checked at all."
+        return (f'<h2 id="{drug}">{capital(drug)}</h2>{took}{exploratory_section(site, drug) if site.explore else ""}<p class="soft">{numbers} '
                 f'What is listed is incomplete. It can’t show how often something happens, or that the medicine caused it.</p>{about}')
     pair = "".join(f"<div><h3>{esc(title)}</h3>{treatment_scope(main[s])}</div>" for s, title in SCOPES.items())
     improved = lambda x: x["outcomes_of_cds_effect"]["improved"]  # noqa: E731
@@ -461,7 +522,7 @@ def predictions_section(site: Site) -> str:
                      f'{esc(words(p["stricter_count"]["estimate"]))}: {esc(p["stricter_count"]["answer"])}', f'{esc(words(q["estimate"]))}: {esc(q["answer"])}'])
     url = site.site.get("predictions_url")
     stamped = f'<a href="{esc(url)}">publicly time-stamped</a>' if url else "publicly time-stamped"
-    missing = ("<p><b>Not judged:</b> we ran the planned tests, but the labels for what a drug did passed too few of our accuracy checks. So we don’t show the results or draw a conclusion. That says nothing about whether they are true.</p><ul>"
+    missing = (f"<p><b>Not judged:</b> we ran the planned tests, but the labels for what a drug did passed too few of our accuracy checks. So we don’t {"judge them" if site.explore else "show the results or draw a conclusion"}. That says nothing about whether they are true.{" The exploratory results above use the same labels, so they can’t settle them either." if site.explore else ""}</p><ul>"
                + "".join(f"<li>{esc(p)}</li>" for p in unjudged) + "</ul>") if unjudged else ""
     return (f"<h2>Three predictions made in advance</h2><p>These were written down and {stamped} before any of these results existed. Everything else on this site is exploratory.</p>" + missing
             + ("<p>“Inconclusive” means these reports can’t settle it either way, not that there was no effect.</p>" if rows else "")
@@ -479,7 +540,7 @@ def treatments_page(site: Site) -> str:
         <p>The medicines are in alphabetical order, and nothing here ranks them. The numbers can’t be used to choose between them: different people took them,
         for different reasons, and nobody was compared with a group taking nothing. Don’t start, stop or change a medicine because of this page. Talk to the person who prescribes it.</p>
         <p>In the United States, all three are approved for ADHD, but not for CDS.</p>
-        {bars}<p>{jump}</p>
+        {bars}<p>{jump}</p>{exploratory_intro(site) if site.explore and not any_result else ''}
         {''.join(drug_section(site, d) for d in sorted(DRUGS))}{predictions_section(site)}"""
 
 
@@ -540,7 +601,7 @@ def methods_page(site: Site) -> str:
     authors_check = (f"<p>The figures in the tables are about single posts, but this site counts authors. For {audited} authors we also compared the answers for everything they wrote. "
                      f"For {differ_in} of them, at least one answer was different. We did not trace each difference.</p>" if audited else "")
     meanings = "".join(f'<li><b>{esc(site.title(n))}</b>{esc(site.codebook_name(n))}, {esc(l["group"])}: {esc(" ".join(l["means"].split()))}</li>' for n, l in site.labels.items())
-    changes = CHANGES + ((PARAPHRASED,) if any(f.get("paraphrases") for f in site.findings) else ())
+    changes = CHANGES + ((EXPLORED,) if site.explore else ()) + ((PARAPHRASED,) if any(f.get("paraphrases") for f in site.findings) else ())
     period = f'{esc(str(site.site.get("data_from") or "?"))} to {esc(str(site.site.get("data_to") or "?"))}'
     return f"""<p class="lead">How the numbers were made, how they were checked and what they can’t show.</p>
         <h2>What this can and can’t show</h2><p>We count what people chose to write on r/SCT. “40% of authors mention brain fog” does not mean that 40% of people who have CDS have brain fog,

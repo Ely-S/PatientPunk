@@ -43,7 +43,7 @@ def fill(path: Path, rng: random.Random) -> None:
             for drug in rng.sample([1, 2, 3], rng.choice([0, 1, 1, 2])):
                 for _ in range(rng.choice([1, 1, 2])):  # classified twice: only the newest report counts
                     report = conn.execute("INSERT INTO treatment_reports (run_id, post_id, user_id, drug_id, sentiment, signal_strength) "
-                                          "SELECT 1, post_id, user_id, ?, 'neutral', 'n/a' FROM posts WHERE post_id = ?", (drug, post)).lastrowid
+                                          "SELECT 1, post_id, user_id, ?, ?, 'n/a' FROM posts WHERE post_id = ?", (drug, rng.choice(["positive", "positive", "negative", "mixed", "neutral"]), post)).lastrowid
                     conn.execute("INSERT INTO report_runs VALUES (2, ?)", (report,))
                     conn.executemany("INSERT INTO report_effects (report_id, run_id, ordinal, domain, symptom, direction, attribution, quote, after_stopping) "
                                      "VALUES (?, 2, ?, ?, 's', ?, ?, 'q', ?)",
@@ -76,6 +76,17 @@ def test_both_programs_agree(tmp_path, seed, monkeypatch):
         assert results["combination only"] == next(v for k, v in theirs["uncounted"].items() if "combin" in k)
         assert results["after stopping only"] == next(v for k, v in theirs["uncounted"].items() if "stopping" in k)
     monkeypatch.setattr(analysis, "MIN_COUNT", 1)  # show every count, to compare them
+    for drug in authors.DRUGS:
+        theirs, count = second["treatments"][drug]["exploratory"], lambda cell: cell.get("k", 0)
+        for group, key in ((people, "verdicts"), (either, "verdicts_have_or_suspect")):
+            mine = analysis.sentiment(group, drug)
+            assert {v: count(mine[v]) for v in ("positive", "mixed", "negative")} == {v: theirs[key].get(v, 0) for v in ("positive", "mixed", "negative")}
+            assert mine["verdict_of_took"]["k"] == sum(theirs[key].values()) > 5
+        joint = analysis.treatment(either, drug)["outcomes_of_cds_effect"]
+        assert {r: count(joint[r]) for r in authors.COUNTED} == {r: theirs["counted_have_or_suspect"].get(r, 0) for r in authors.COUNTED}
+        for symptom, cells in analysis.symptom_table(people, drug, ["daydreams", "slow thinking", "tires easily", "brain fog", "cds overall"]).items():
+            found = theirs["symptoms"].get(symptom, {"improved": 0, "worsened": 0, "out_of": 0})
+            assert (count(cells.get("improved", {})), count(cells.get("worsened", {})), cells.get("improved", {}).get("n", 0)) == tuple(found.values())
     for label, group in LABELS.items():
         if group != "status":
             for scope, status in (("have", authors.HAS), ("suspect", authors.SUSPECTS)):

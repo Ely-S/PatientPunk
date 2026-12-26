@@ -165,6 +165,14 @@ def treatment(authors: list[Author], drug: str, accuracy: dict | None = None, am
     }
 
 
+def sentiment(authors: list[Author], drug: str) -> dict:
+    """Whether the drug helped with anything, in each author's own overall verdict. Posts that disagree make it mixed."""
+    said = [a.sentiment[drug] for a in authors if drug in a.sentiment]
+    verdicts = Counter(next(iter(s)) if len(s) == 1 else "mixed" for s in said)
+    return {"verdict_of_took": share(len(said), sum(drug in a.outcomes for a in authors)),
+            **{v: share(verdicts[v], len(said)) for v in ("positive", "mixed", "negative")}}
+
+
 def side_effects(authors: list[Author], drug: str) -> dict:
     """Authors who name each side effect the drug gave them. Rare ones are named without a count."""
     took = [a for a in authors if drug in a.effects]
@@ -262,7 +270,7 @@ def analyse(conn, codebook: Path, accuracy: dict | None = None) -> dict:
         protect([main["say they have CDS"], main["suspect CDS"]], total=joint)
         by_level = [treatment([a for a in authors if a.level == l], drug) for l in LEVELS]
         by_period = [treatment([a for a in authors if a.effect_period.get(drug) == p], drug, among=sum(p in a.active for a in authors)) for p in PERIODS]
-        return {"main": main,
+        return {"main": main, "sentiment": {scope: sentiment(scopes[scope], drug) for scope in ("all eligible r/SCT authors", "say they have or suspect CDS")},
                 "repeated_with": {name: treatment(people, drug) for name, people in varied.items()},
                 "by_posting_level": dict(zip(LEVELS, protect(by_level))), "by_period": dict(zip(PERIODS, protect(by_period))),
                 "side_effects": side_effects(authors, drug),

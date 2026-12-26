@@ -144,6 +144,9 @@ uv run python studies/sct/build_site.py --results $D/site/results.json --codeboo
 `group_accuracy.py` scores "say they have or suspect CDS" as one group on the pilots' existing coding. `site/conditions.toml` lists which
 spellings count as the same condition; `analysis.py` and `recalculate.py` both read it and count separately. These were added after the
 full run and after seeing results, so `freeze.py verify` now reports changes. The site's Methods page lists every choice made after the results.
+With `medicines_exploratory = true` in the content file, the medicines page also shows three things as exploratory: members' overall
+verdicts, what changed for CDS symptoms, and what members say each medicine helped with. Those labels did not pass, or were never checked, and the
+page says so. A group of under 10 is never shown, and `recalculate.py` counts these figures again too.
 `$D/site/report.json` is `pilot_3` scored again after a fix: scores are now rounded down, so 0.7996 no longer passes a mark of 0.80. The original
 `$D/pilot_3/report.json` is kept.
 

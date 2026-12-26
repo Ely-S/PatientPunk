@@ -383,6 +383,14 @@ def test_a_verdict_counts_even_from_someone_who_names_a_symptom_elsewhere():
     assert analysis.treatment(people, "atomoxetine")["no_symptom_named_of_took"]["did nothing"]["k"] == 12
 
 
+def test_overall_verdicts_count_each_author_once():
+    said = [{"positive"}] * 20 + [{"negative"}] * 12 + [{"positive", "negative"}] * 5 + [{"mixed"}] * 3 + [None] * 10  # the last took it, and gave no verdict
+    people = [authors.Author(f"x{i}", "1", outcomes={"atomoxetine": authors.Outcome("no CDS symptom")}, sentiment={"atomoxetine": s} if s else {}) for i, s in enumerate(said)]
+    result = analysis.sentiment(people, "atomoxetine")
+    assert (result["verdict_of_took"]["k"], result["verdict_of_took"]["n"]) == (40, 50)
+    assert [(result[v]["k"], result[v]["n"]) for v in ("positive", "mixed", "negative")] == [(20, 40), (8, 40), (12, 40)]
+
+
 def test_effect_domains_come_from_the_codebook(study):
     _, book, _ = study
     assert authors.effect_domains(book).splitlines() == [

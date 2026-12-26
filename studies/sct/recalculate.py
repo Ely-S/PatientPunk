@@ -197,6 +197,27 @@ def conditions(conn: sqlite3.Connection) -> dict[str, int]:
         GROUP BY name""", (rules["cds"],)))
 
 
+def exploratory(conn: sqlite3.Connection, drug: str) -> dict:
+    """What the exploratory section shows: overall verdicts, improvement in the joint group, and each symptom."""
+    joint = f"user_id IN (SELECT user_id FROM eligible WHERE status IN ('{HAS}', '{SUSPECTS}'))"
+    verdicts = """SELECT verdict, count(*) FROM (
+        SELECT i.user_id, CASE WHEN count(DISTINCT r.sentiment) = 1 THEN min(r.sentiment) ELSE 'mixed' END AS verdict
+        FROM treatment_reports r JOIN treatment t ON t.id = r.drug_id JOIN item i ON i.post_id = r.post_id JOIN eligible e ON e.user_id = i.user_id
+        WHERE lower(t.canonical_name) = ? AND r.sentiment != 'neutral'
+          AND NOT EXISTS (SELECT 1 FROM treatment_reports x WHERE x.post_id = r.post_id AND x.drug_id = r.drug_id AND x.report_id > r.report_id)
+        GROUP BY i.user_id) WHERE {} GROUP BY verdict"""
+    symptoms = conn.execute("""SELECT domain, sum(good AND NOT bad AND NOT other), sum(bad AND NOT good AND NOT mixed), count(*) FROM (
+        SELECT domain, max(direction = 'improved') AS good, max(direction = 'worsened') AS bad, max(direction = 'mixed') AS mixed,
+               max(direction IN ('mixed', 'no_change')) AS other
+        FROM effect WHERE drug = ? AND attribution = 'target' AND NOT after_stopping GROUP BY domain, user_id) GROUP BY domain""", (drug,))
+    return {
+        "verdicts": dict(conn.execute(verdicts.format("1"), (drug,))),
+        "verdicts_have_or_suspect": dict(conn.execute(verdicts.format(joint), (drug,))),
+        "counted_have_or_suspect": dict(conn.execute(f"SELECT outcome, count(*) FROM outcome WHERE drug = ? AND outcome IN {COUNTED} AND {joint} GROUP BY outcome", (drug,))),
+        "symptoms": {domain: {"improved": good, "worsened": bad, "out_of": n} for domain, good, bad, n in symptoms},
+    }
+
+
 def recalculate(db: Path, codebook: Path) -> dict:
     symptoms, labels = read_codebook(codebook)
     with closing(sqlite3.connect(f"{db.resolve().as_uri()}?mode=ro", uri=True)) as conn:
@@ -223,6 +244,7 @@ def recalculate(db: Path, codebook: Path) -> dict:
                 "reported_cds_symptom_effect": sum(found.get(o, 0) for o in COUNTED),
                 "counted": {o: found.get(o, 0) for o in COUNTED},
                 "uncounted": {o: found.get(o, 0) for o in UNCOUNTED},
+                "exploratory": exploratory(conn, drug),
                 "whatever_else_they_reported": {  # these overlap with the outcomes above and each other
                     "a CDS symptom improved on a combination": stack,
                     "a CDS symptom got worse after stopping": stopped,

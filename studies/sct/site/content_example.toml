@@ -8,6 +8,9 @@ approved_on = ""                 # YYYY-MM-DD
 # Labels, symptom groups or drugs that did not pass the pilot: described in words, never with a number.
 without_counts = []
 
+# true shows what the medicines did as exploratory results, marked as not validated, for any drug in without_counts.
+medicines_exploratory = false
+
 # A label that just missed the pass mark can keep its number: the site marks it.
 
 [site]

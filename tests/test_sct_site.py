@@ -54,8 +54,8 @@ def made_up_results(folder: Path) -> dict:
                 conn.execute("INSERT INTO post_labels VALUES (3, ?, ?, 'reports', 'q')", (f"post{n}", status))
             drug = rng.choice((1, 1, 1, 2, 3, None, None))
             if drug:
-                rid = conn.execute("INSERT INTO treatment_reports (run_id, post_id, user_id, drug_id, sentiment, signal_strength) VALUES (1, ?, ?, ?, 'neutral', 'n/a')",
-                                   (f"post{n}", f"author{a}", drug)).lastrowid
+                rid = conn.execute("INSERT INTO treatment_reports (run_id, post_id, user_id, drug_id, sentiment, signal_strength) VALUES (1, ?, ?, ?, ?, 'n/a')",
+                                   (f"post{n}", f"author{a}", drug, ("positive", "negative", "neutral", "positive", "mixed")[n % 5])).lastrowid
                 conn.execute("INSERT INTO report_runs VALUES (2, ?)", (rid,))
                 domain = rng.choice(("daydreams", "daydreams", "slow thinking", "cds overall", "overall", "side effect"))
                 direction = "worsened" if domain == "side effect" else rng.choices(("improved", "no_change", "worsened", "mixed"), (8, 4, 1 if drug == 1 else 3, 1))[0]
@@ -299,6 +299,35 @@ def test_a_drug_shows_how_many_took_it_even_when_its_results_cannot_be_shown(res
         assert f'{took["k"]} of {took["n"]} authors' in section and "described without numbers" in section
         assert not re.search("Improved|Worsened|Reported a side effect", section)
     assert "marks 50%" not in page
+
+
+def explored(results):
+    return build_site.render(site(results, made_up_content() | {"without_counts": list(DRUGS), "medicines_exploratory": True}))
+
+
+def test_exploratory_results_are_shown_and_marked_only_when_asked_for(results):
+    pages = explored(results)
+    page = pages["treatments.html"]
+    assert page.count('id="exploratory"') == 1 and page.count("Exploratory results <span class=\"tag\">not validated</span>") == len(DRUGS)
+    text = " ".join(Text(page).text.split())
+    assert "not reliable enough to act on" in text and "described without numbers" not in text and "can’t settle them either" in text
+    assert "We decided this after seeing the results" in pages["methods.html"]
+    said = results["treatments"]["atomoxetine"]["sentiment"][build_site.ALL]["positive"]
+    assert f'{said["k"]} of {said["n"]} authors' in text and "Improved, without low-activity symptoms" in text and "Got worse" in text
+    plain = build_site.render(site(results, made_up_content() | {"without_counts": list(DRUGS)}))
+    assert "Exploratory" not in plain["treatments.html"] and "exploratory results" not in plain["methods.html"]
+
+
+def test_exploratory_results_never_give_a_count_under_10(results):
+    for section in explored(results)["treatments.html"].split("Exploratory results <span")[1:]:
+        assert not re.search(r"\b[1-9] of [\d,]+ authors", section.split("</article>")[0].split("Three predictions")[0])
+    cell = lambda k, n: {"shown": "percent", "k": k, "n": n, "share": k / n, "low": 0, "high": 1}  # noqa: E731
+    names, s = {"a": "First", "b": "Second", "c": "Third"}, site(results)
+    whole = {"a": cell(40, 80), "b": cell(33, 80), "c": cell(7, 80)}
+    text = build_site.exploratory_shares(s, names, whole, {"a": cell(20, 40)})
+    assert "First" in text and "Second" not in text and "Third" not in text  # the third could be worked out from the others
+    assert "20 of 40" in text and "35 of 60" not in build_site.exploratory_shares(s, names, whole, {"a": cell(35, 60)})  # 5 of the other 20
+    assert "fewer than 10" in build_site.exploratory_shares(s, names, whole | {"a": cell(4, 80)}, {"a": cell(4, 40)})
 
 
 def test_a_label_that_just_missed_is_marked_and_one_that_missed_by_more_is_not_shown(results):

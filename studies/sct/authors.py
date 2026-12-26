@@ -45,6 +45,7 @@ class Author:
     outcomes: dict[str, Outcome] = field(default_factory=dict)            # drug -> outcome; a drug they took is always here
     effects: dict[str, list[Effect]] = field(default_factory=dict)
     effect_period: dict[str, str] = field(default_factory=dict)           # drug -> period of their latest report on it
+    sentiment: dict[str, set[str]] = field(default_factory=dict)          # drug -> their overall verdicts on it: positive, negative, mixed
     labels: dict[str, str] = field(default_factory=dict)                  # label -> period of the latest post reporting it
     denies: set[str] = field(default_factory=set)
     post_labels: list[set[str]] = field(default_factory=list)             # labels reported in the same post
@@ -150,9 +151,11 @@ def load_authors(conn: sqlite3.Connection, groups: dict[str, str], cds: frozense
     newest = ("FROM treatment_reports tr JOIN treatment t ON t.id = tr.drug_id WHERE tr.report_id = (SELECT MAX(x.report_id) "
               "FROM treatment_reports x WHERE x.post_id = tr.post_id AND x.drug_id = tr.drug_id)")
     reports = {}
-    for report_id, post_id, drug in conn.execute(f"SELECT tr.report_id, tr.post_id, lower(t.canonical_name) {newest}"):
+    for report_id, post_id, drug, sentiment in conn.execute(f"SELECT tr.report_id, tr.post_id, lower(t.canonical_name), tr.sentiment {newest}"):
         if drug in DRUGS and post_id in by_post:
             reports[report_id] = (by_post[post_id], drug)
+            if sentiment != "neutral":  # neutral: took it, but doesn't say whether it helped
+                authors[by_post[post_id]["user_id"]].sentiment.setdefault(drug, set()).add(sentiment)
     for item, drug in sorted(reports.values(), key=lambda r: (r[0]["post_date"], r[0]["post_id"])):
         author = authors[item["user_id"]]
         author.effects.setdefault(drug, [])
