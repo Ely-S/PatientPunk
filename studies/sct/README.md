@@ -138,12 +138,14 @@ effect, and the third pilot showed that reports of no improvement are missed mor
 ```bash
 uv run python studies/sct/group_accuracy.py --pilot $D/pilot_3=$BOOK --pilot $D/pilot_2=/path/to/codebook_v2.toml --out $D/site/group_accuracy.json
 uv run python studies/sct/build_site.py --results $D/site/results.json --codebook $BOOK --content $D/site/content.toml \
-    --report $D/pilot_3/report.json --group $D/site/group_accuracy.json --out $D/site/draft --draft
+    --report $D/site/report.json --group $D/site/group_accuracy.json --out $D/site/draft --draft
 ```
 
 `group_accuracy.py` scores "say they have or suspect CDS" as one group on the pilots' existing coding. `site/conditions.toml` lists which
 spellings count as the same condition; `analysis.py` and `recalculate.py` both read it and count separately. These were added after the
 full run and after seeing results, so `freeze.py verify` now reports changes. The site's Methods page lists every choice made after the results.
+`$D/site/report.json` is `pilot_3` scored again after a fix: scores are now rounded down, so 0.7996 no longer passes a mark of 0.80. The original
+`$D/pilot_3/report.json` is kept.
 
 Examples in members' words are never shown, only paraphrases, and only after a person has checked each one:
 

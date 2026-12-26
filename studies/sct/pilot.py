@@ -280,13 +280,14 @@ def alpha(first: list[bool], second: list[bool]) -> float | None:
 
 
 def weighted_share(hits: list[tuple[bool, float]]) -> dict | None:
-    """The weighted share of hits with a 95% Wilson interval on the effective sample size."""
+    """The weighted share of hits with an approximate 95% Wilson interval on the effective sample size. The share is
+    rounded down, so that 0.7996 can't pass a mark of 0.80."""
     if not hits:
         return None
     ok, w = np.array([h for h, _ in hits], float), np.array([w for _, w in hits])
     p, n, z = float((ok * w).sum() / w.sum()), float(w.sum() ** 2 / (w ** 2).sum()), 1.96
     mid, half = (p + z * z / 2 / n) / (1 + z * z / n), z * math.sqrt(p * (1 - p) / n + z * z / 4 / n / n) / (1 + z * z / n)
-    return {"value": round(p, 3), "low": round(max(0.0, mid - half), 3), "high": round(min(1.0, mid + half), 3), "posts": len(hits)}
+    return {"value": math.floor(p * 1000 + 1e-6) / 1000, "low": round(max(0.0, mid - half), 3), "high": round(min(1.0, mid + half), 3), "posts": len(hits)}
 
 
 def score_fields(groups: dict[str, str], eli: dict[str, set[str]], model: dict[str, set[str]], weights: dict[str, float], loose: list[str],
@@ -369,8 +370,9 @@ def score(folder: Path, codebook: Path) -> None:
         report["drug_check"] = {"by": checked[0]["by"], "posts": len(checked), "extraction": compare_drugs(truth, model, chosen),
                                 "coding": compare_drugs(truth, eli, chosen)}
     events = [json.loads(line) for line in (folder / "codes.jsonl").read_text().splitlines()]
-    mismatches = author_mismatches([e for e in events if e["kind"] == "author"], people, drawn["audit"])
-    report["author_mismatches"] = mismatches
+    audited = [e for e in events if e["kind"] == "author"]
+    mismatches = author_mismatches(audited, people, drawn["audit"])
+    report |= {"authors_audited": len(audited), "author_mismatches": mismatches}
     (folder / "report.json").write_text(json.dumps(report, indent=2) + "\n")
     for f, r in report["fields"].items():
         p, c = ((r[k] or {}).get("value", "-") for k in ("precision", "recall"))

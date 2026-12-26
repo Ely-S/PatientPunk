@@ -27,7 +27,7 @@ h1 { font-size: clamp(1.8rem, 6vw, 2.5rem); margin: 2rem 0 .6rem; } h2 { font-si
 .notice p { margin: 0; } .notice p + p { margin-top: .5rem; }
 .todo { border: 2px dashed var(--notice-line); padding: .6rem .9rem; margin: 1rem 0; }
 .finding { background: var(--card); border: 1px solid var(--line); border-radius: .5rem; padding: 1.1rem 1.2rem; margin: 1.1rem 0; }
-.finding h3 { margin-top: 0; font-size: 1.25rem; } .finding h4 { margin: 1rem 0 .15rem; font-size: .95rem; }
+.finding h2, .finding h3 { margin-top: 0; font-size: 1.25rem; } .finding h2 ~ h3 { margin: 1rem 0 .15rem; font-size: .95rem; } .finding h4 { margin: 1rem 0 .15rem; font-size: .95rem; }
 .finding p { margin: .3rem 0 .6rem; } .said { margin: .8rem 0; padding: 0; list-style: none; }
 .said li { border-left: 3px solid var(--bar); padding: .1rem 0 .1rem .9rem; margin: .55rem 0; font-family: "Iowan Old Style", Palatino, Georgia, serif; font-size: 1.1rem; }
 .fig { margin: .7rem 0; } .fig .what, .fig .say { display: block; font-size: .95rem; } .fig .say { color: var(--soft); }

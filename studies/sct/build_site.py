@@ -35,6 +35,7 @@ CHANGES = (
     f"Symptoms, themes and impacts that just missed are shown with their number and marked. The rule: either precision or recall is under {MIN_SCORE:.2f} by at most {NEAR:.2f}, and everything else passes. "
     "“Says they have CDS” also fits that rule, but we don’t show it by itself.",
     "Different spellings of the same condition are counted as one. CDS itself, and words that name no condition, are left out of “other conditions”.",
+    "“Low motivation” first counted as passed, because its precision of 0.7996 was rounded up to 0.80. It is now marked as just missed.",
     "The number of authors who took each medicine is shown, because those labels passed. What the medicines did is still described without numbers.",
     "When fewer than 10 authors say a symptom is not true of them, we say so without the count.",
     "The pages were made shorter: definitions, research and limits are folded away, and the published symptoms are in one table.",
@@ -49,6 +50,8 @@ esc = html.escape
 
 
 # ── What may be shown ────────────────────────────────────────────────────────
+PARAPHRASED = "A few posts were read once more by the AI model, to write the paraphrases. The plan allowed two readings per post."
+
 
 class Site:
     def __init__(self, results: dict, codebook: dict, content: dict, report: dict | None, draft: bool, group: dict | None = None) -> None:
@@ -89,8 +92,12 @@ class Site:
     def tag(self, about: str) -> str:
         if self.near(about):
             f = self.checked[about]
-            return f' <span class="tag">just missed our accuracy mark: precision {f["precision"]["value"]:.2f}, recall {f["recall"]["value"]:.2f}</span>'
+            return f' <span class="tag">just missed our accuracy mark: precision {f["precision"]["value"]:.3f}, recall {f["recall"]["value"]:.3f}</span>'
         return ' <span class="tag">not validated</span>' if self.unchecked(about) else ""
+
+    def name(self, label: str) -> str:
+        """For tables, where the full tag would not fit."""
+        return capital(label) + " (just missed)" * self.near(label)
 
     def group_tag(self) -> str:
         return "" if self.group and self.group[0]["result"] == "passes" else ' <span class="tag">not validated</span>'
@@ -299,7 +306,7 @@ def repeats(site: Site, names: list[str], what: str) -> str:
     out = ""
     for key, caption in (("labels_by_posting_level", "by how many posts and comments the author wrote"), ("labels_by_period", "by when the author last posted")):
         parts = site.r[key]
-        out += table(f"{what} {caption}", ["", *parts], [[esc(capital(n)), *(esc(words(p[n]["reports"])) for p in parts.values())] for n in names])
+        out += table(f"{what} {caption}", ["", *parts], [[esc(site.name(n)), *(esc(words(p[n]["reports"])) for p in parts.values())] for n in names])
     return (f"<details><summary>Does this hold for people who post a lot, or in earlier years?</summary><p>Among {esc(SCOPES[EITHER])}. "
             f"People who post more have more chances to mention something.</p>{out}</details>")
 
@@ -311,12 +318,13 @@ def index_page(site: Site) -> str:
     sections = "".join(label_section(site, g, capital(g if g != "theme" else "what members describe")) for g in groups)
     points = "".join(f"<li>{esc(point)}</li>" for point in site.site.get("summary", []))
     shown = chart(site)
+    limits = ("<p>We count what people chose to write. A number here is the share of authors who mentioned something, not how common it is. "
+              f"Not mentioning something doesn’t mean it is absent. Most authors don’t state their age, so some may be under 18.</p>{whose(site)}")
     return sections and f"""<p class="lead">What members of the r/SCT community on Reddit say about living with cognitive disengagement syndrome
         (CDS, formerly called sluggish cognitive tempo or SCT).</p>
         {f'<h2>In short</h2><ul class="short">{points}</ul>' if points else ""}
-        {f'<h2>What members mention most</h2><p>Only labels that passed our accuracy check, or just missed it and are marked. The thin line on each bar shows the 95% interval.</p><div class="chart">{shown}</div>' if shown else ""}
-        <p>We count what people chose to write. A number here is the share of authors who mentioned something, not how common it is.
-        Not mentioning something doesn’t mean it is absent.</p>{whose(site)}{sections}{repeats(site, site.label_names(groups), 'Reports')}"""
+        {f'<h2>What members mention most</h2>{limits}<p>Only labels that passed our accuracy check, or just missed it and are marked. The thin line on each bar shows the 95% interval.</p><div class="chart">{shown}</div>' if shown else ""}
+        {"" if shown else limits}{sections}{repeats(site, site.label_names(groups), 'Reports')}"""
 
 
 def published_table(site: Site) -> str:
@@ -338,8 +346,8 @@ def symptoms_page(site: Site) -> str:
     more = "".join(label_card(site, n) for n in site.label_names(CDS_GROUPS) if any(f.get("about") == n for f in site.findings))
     other = label_section(site, "other symptom", "Also reported", "These are not among the 15 published items. Vague terms such as “brain fog” are kept apart, because people mean different things by them.")
     pairs = [p for p in site.r["symptoms_together"] if all(site.counted(n) for n in p["pair"])][:15]
-    together = table(f"Pairs reported by at least 10 {SCOPES[EITHER]}", ["Pair", "Same author, at any time", "In the same post"],
-                     [[esc(capital(" + ".join(p["pair"]))), f'{p["authors_ever"]:,} authors',
+    together = table(f"Pairs reported by at least 10 {SCOPES[EITHER]}", ["Pair", "Authors who mention both, at any time", "Authors who mention both in one post or comment"],
+                     [[esc(" + ".join(map(site.name, p["pair"]))), f'{p["authors_ever"]:,} authors',
                        "fewer than 10 authors" if isinstance(p["authors_same_post"], str) else f'{p["authors_same_post"]:,} authors'] for p in pairs]) if pairs else ""
     if not listed + other:
         return ""
@@ -363,7 +371,7 @@ def who_page(site: Site) -> str:
         <p>Most never state their age, sex or country, so for them it is unknown. Percentages are of all authors, including those who don’t say. Groups of fewer than
         10 authors are hidden. Age, sex, country and conditions were not part of the <a href="methods.html">accuracy check</a>.</p>
         <h2>CDS status</h2>{status}<p class="soft">From each author’s latest statement. Someone who says they had it and recovered counts as having it.
-        We show the two together because “says they have CDS” just failed our accuracy check by itself, and the two together passed. We chose this after seeing the results.</p>{tables}
+        We show the two together because “says they have CDS” just failed our accuracy check by itself, and the two together passed. That check looked at single posts, not at each author’s final status. We chose this after seeing the results.</p>{tables}
         <h2>Who is left out</h2><p>Deleted accounts and bots, authors who say they do not have CDS, everyone who ever states an age under 18,
         and authors with a post that could not be checked for an age. The label “says they do not have CDS” is used only for this. It had too few examples to check, so some people may be left out or kept in by mistake.
         Most authors state no age, so an unknown number of minors remain.</p>"""
@@ -390,7 +398,8 @@ def drug_section(site: Site, drug: str) -> str:
     if not site.counted(drug):
         passed = site.checked.get(f"took {drug}", {}).get("result") == "passes"
         took = "".join(figure(f"Took it, of {title[:1].lower() + title[1:] if title.startswith('All') else title}{site.group_tag() * (s == EITHER)}", main[s]["took"]) for s, title in SCOPES.items()) if passed else ""
-        return (f'<h2 id="{drug}">{capital(drug)}</h2>{took}<p class="soft">What it did is described without numbers, because the labels for that did not pass our accuracy check.</p>{about}')
+        return (f'<h2 id="{drug}">{capital(drug)}</h2>{took}<p class="soft">What it did is described without numbers, because the labels for that did not pass our accuracy check. The labels for side effects were not checked at all. '
+                f'What is listed is incomplete. It can’t show how often something happens, or that the medicine caused it.</p>{about}')
     pair = "".join(f"<div><h3>{esc(title)}</h3>{treatment_scope(main[s])}</div>" for s, title in SCOPES.items())
     improved = lambda x: x["outcomes_of_cds_effect"]["improved"]  # noqa: E731
     clash = ('<div class="notice"><p><b>These two groups differ.</b> Neither is the “right” one. Read them side by side.</p></div>'
@@ -428,12 +437,12 @@ def predictions_section(site: Site) -> str:
             unjudged.append(p["prediction"])
             continue
         both = p.get("authors_reporting_on_both")
-        note = f'<br><span class="soft">Counts only authors whose results on the two drugs differ. Did better on atomoxetine than on methylphenidate, of all who reported on both: {esc(words(both))}.</span>' if both else ""
+        note = f'<br><span class="soft">Counts only authors whose results on the two drugs differ. Improved on atomoxetine, of all who reported on both: {esc(words(both))}.</span>' if both else ""
         rows.append([esc(p["prediction"]) + note, esc(words(p["estimate"])), f'<b>{esc(capital(p["answer"]))}</b> (p = {p["p_holm"]:.3f})',
                      f'{esc(words(p["stricter_count"]["estimate"]))}: {esc(p["stricter_count"]["answer"])}', f'{esc(words(q["estimate"]))}: {esc(q["answer"])}'])
     url = site.site.get("predictions_url")
     stamped = f'<a href="{esc(url)}">publicly time-stamped</a>' if url else "publicly time-stamped"
-    missing = ("<p><b>Not judged:</b> the labels for what a drug did passed too few of our accuracy checks, so we give no answer for these. That says nothing about whether they are true.</p><ul>"
+    missing = ("<p><b>Not judged:</b> we ran the planned tests, but the labels for what a drug did passed too few of our accuracy checks. So we don’t show the results or draw a conclusion. That says nothing about whether they are true.</p><ul>"
                + "".join(f"<li>{esc(p)}</li>" for p in unjudged) + "</ul>") if unjudged else ""
     return (f"<h2>Three predictions made in advance</h2><p>These were written down and {stamped} before any of these results existed. Everything else on this site is exploratory.</p>" + missing
             + ("<p>“Inconclusive” means these reports can’t settle it either way, not that there was no effect.</p>" if rows else "")
@@ -450,13 +459,14 @@ def treatments_page(site: Site) -> str:
     return f"""<p class="lead">What r/SCT authors report about three medicines. These are reports, not evidence that a medicine works.</p>
         <p>The medicines are in alphabetical order, and nothing here ranks them. The numbers can’t be used to choose between them: different people took them,
         for different reasons, and nobody was compared with a group taking nothing. Don’t start, stop or change a medicine because of this page. Talk to the person who prescribes it.</p>
+        <p>In the United States, all three are approved for ADHD, but not for CDS.</p>
         {bars}<p>{jump}</p>
         {''.join(drug_section(site, d) for d in sorted(DRUGS))}{predictions_section(site)}"""
 
 
 def questions_page(site: Site) -> str:
-    cards = "".join(f'<article class="finding"><h3>{esc(q.get("title", ""))}</h3><h4>Why it is plausible</h4><p>{esc(q.get("plausible", ""))}</p>'
-                    f'<h4>Why it matters to patients</h4><p>{esc(q.get("matters", ""))}</p></article>' for q in site.questions)
+    cards = "".join(f'<article class="finding"><h2>{esc(q.get("title", ""))}</h2><h3>Why it is plausible</h3><p>{esc(q.get("plausible", ""))}</p>'
+                    f'<h3>Why it matters to patients</h3><p>{esc(q.get("matters", ""))}</p></article>' for q in site.questions)
     return cards and f'<p class="lead">Things members report that we found no directly relevant study of, and that may be worth a clinical one.</p>{cards}'
 
 
@@ -497,17 +507,21 @@ def who_coded(site: Site) -> tuple[str, str, str]:
 
 
 def methods_page(site: Site) -> str:
-    score = lambda x: f'{x["value"]:.2f} ({x["low"]:.2f} to {x["high"]:.2f})' if x else "not measured"  # noqa: E731
+    score = lambda x: f'{x["value"]:.3f} ({x["low"]:.2f} to {x["high"]:.2f})' if x else "not measured"  # noqa: E731
     did, checked, agreement = who_coded(site)
     rows = [[esc(capital(f)), "just missed" if site.near(f) else esc(r["result"]), str(r["true_examples"]), score(r["precision"]), score(r["recall"]),
              "not measured" if r["self_agreement"] is None else f'{r["self_agreement"]:.2f}'] for f, r in site.checked.items()]
-    accuracy = (table("How the labels did in the accuracy check", ["What was labelled", "Result", "True examples", "Precision", "Recall", agreement], rows)
+    accuracy = (table("How the labels did in the accuracy check", ["What was labelled", "Result", "Examples the check found", "Precision", "Recall", agreement], rows)
                 if rows else '<p class="todo">The accuracy check has not been run yet.</p>')
-    joint = (table("How “say they have or suspect CDS” did as one group, worked out after the results", ["Sample of new people", "Result", "True examples", "Precision", "Recall", agreement],
+    joint = (table("How “say they have or suspect CDS” did as one group, worked out after the results", ["Sample of new people", "Result", "Examples the check found", "Precision", "Recall", agreement],
                    [[esc("The last one" if i == 0 else "The one before"), esc(g["result"]), str(g["true_examples"]), score(g["precision"]), score(g["recall"]),
                      "not measured" if g["self_agreement"] is None else f'{g["self_agreement"]:.2f}'] for i, g in enumerate(site.group)])
              if site.group else '<p class="todo">The accuracy of the group “say they have or suspect CDS” has not been measured.</p>')
+    audited, differ_in = site.report.get("authors_audited"), len({m["author"] for m in site.report.get("author_mismatches", [])})
+    authors_check = (f"<p>The figures in the tables are about single posts, but this site counts authors. For {audited} authors we also compared the answers for everything they wrote. "
+                     f"For {differ_in} of them, at least one answer was different. We did not trace each difference.</p>" if audited else "")
     meanings = "".join(f'<li><b>{esc(capital(n))}</b> ({esc(l["group"])}): {esc(" ".join(l["means"].split()))}</li>' for n, l in site.labels.items())
+    changes = CHANGES + ((PARAPHRASED,) if any(f.get("paraphrases") for f in site.findings) else ())
     period = f'{esc(str(site.site.get("data_from") or "?"))} to {esc(str(site.site.get("data_to") or "?"))}'
     return f"""<p class="lead">How the numbers were made, how they were checked and what they can’t show.</p>
         <h2>What this can and can’t show</h2><p>We count what people chose to write on r/SCT. “40% of authors mention brain fog” does not mean that 40% of people who have CDS have brain fog,
@@ -519,13 +533,14 @@ def methods_page(site: Site) -> str:
         <h2>Counting</h2><ul><li>Each author counts once, however much they write.</li><li>The model labelled each post from a fixed codebook and had to give the author’s own words for every label.</li>
         <li>We did not check whether the company changed the model while it was reading the posts.</li>
         <li>For a medicine, only effects the author credits to it alone are counted. If a symptom improved at one time and not at another, that is “mixed”.</li>
-        <li>In a group of fewer than 10 authors, no number is shown. From 10 to 29, only the count. From 30, a percentage. Reported harms are always named, even when rare.</li>
+        <li>What we show depends on how many authors a figure is out of. Under 10, no number. From 10 to 29, only the count. From 30, the count and a percentage. If fewer than 10 authors report something, we don’t give the count. Reported harms are always named, even when rare.</li>
+        {f"<li>{esc(site.site['gaps'])}</li>" if site.site.get("gaps") else ""}
         <li>“Says they do not have CDS” is used only to leave authors out. It had too few examples to check.</li>
         <li>The 95% interval shows how far a share could move by chance alone, treating these authors as a sample of people who might post. It doesn’t cover labelling mistakes or who chooses to post.</li></ul>
         <h2>How the labels were checked</h2>{checked}<p>Precision is the share of the labels that the check agreed with. Recall is the share of the check’s labels that were found.
-        A label passes at 0.80 for both, and 0.67 for agreement, with at least 30 true examples. A symptom or theme shows a number only if its own label passed, or just missed and is marked.</p>{accuracy}{joint}
-        <h2>Changed after we saw the results</h2><p>The labels, the instructions to the model and the main counting rules were fixed before the full reading. The choices below came later, so they carry more risk of bias.</p>
-        <ul>{"".join(f"<li>{esc(change)}</li>" for change in CHANGES)}</ul>
+        A label passes at 0.80 for both, and 0.67 for agreement, with at least 30 examples found by the check. The tables count posts, not authors, and their intervals are approximate. A symptom or theme shows a number only if its own label passed, or just missed and is marked.</p>{authors_check}{accuracy}{joint}
+        <h2>Changed after we saw the results</h2><p>The labels, the instructions to the model and the main counting rules were fixed before the full reading.{" " + esc(site.coding("codebook")) if site.coding("codebook") else ""} The choices below came later, so they carry more risk of bias.</p>
+        <ul>{"".join(f"<li>{esc(change)}</li>" for change in changes)}</ul>
         <h2>What the labels mean</h2><details><summary>All definitions</summary><ul>{meanings}</ul></details>
         <h2>Member review</h2>{todo(site, "member_review", "how many members replied, what changed and what they still dispute.")}
         <h2>Privacy and removal</h2><p>This site shows totals and paraphrases only: no usernames, links to posts or quotes. If you posted on r/SCT and want your posts left out, you can ask,

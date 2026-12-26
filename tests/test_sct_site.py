@@ -274,7 +274,7 @@ def test_a_drug_shows_how_many_took_it_even_when_its_results_cannot_be_shown(res
         section = re.sub(r"<[^>]+>", " ", page.split(f'id="{drug}"')[1].split("<h2")[0])
         took = results["treatments"][drug]["main"][build_site.ALL]["took"]
         assert f'{took["k"]} of {took["n"]} authors' in section and "described without numbers" in section
-        assert not re.search("Improved|Worsened|side effect", section)
+        assert not re.search("Improved|Worsened|Reported a side effect", section)
     assert "marks 50%" not in page
 
 
@@ -290,7 +290,7 @@ def test_a_label_that_just_missed_is_marked_and_one_that_missed_by_more_is_not_s
     assert [f for f in report["fields"] if s.near(f)] == ["slow thinking", "tires easily"]
     assert [p.split("'")[1] for p in s.problems()] == ["brain fog", "zones out"] or [p.split("'")[1] for p in s.problems()] == ["zones out", "brain fog"]
     pages = build_site.render(site(results, made_up_content() | {"without_counts": ["zones out", "brain fog"]}, report))
-    assert "just missed our accuracy mark: precision 0.77, recall 0.87" in pages["symptoms.html"] and "just missed our accuracy mark" in pages["index.html"]
+    assert "just missed our accuracy mark: precision 0.770, recall 0.870" in pages["symptoms.html"] and "just missed our accuracy mark" in pages["index.html"]
     report["fields"]["slow thinking"]["self_agreement"] = .5
     assert not s.near("slow thinking")
 

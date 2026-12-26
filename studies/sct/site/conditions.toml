@@ -8,15 +8,15 @@ not_conditions = ["illness", "mental illness", "mental health issues", "conditio
                   "trauma", "childhood trauma", "burnout", "stress", "withdrawal"]
 
 [merge]
-"ADHD or ADD" = '\baud?hd\b|\badhd|\badd\b|attention.deficit'
+"ADHD or ADD" = '\baud?hd\b|\badhd|\bad/hd\b|\badd\b|attention.deficit'
 "autism" = 'autis|asperger|\basd\b|\baudhd\b'
-"depression" = '\bdepress|\bmdd\b|dysthymi'
-"social anxiety" = 'social (anxiety|phobia)'
-"anxiety, other than social" = '(?<!social )anxiety|\bgad\b'
+"depression" = '(?<!manic.)\bdepress|\bmdd\b|dysthymi'
+"social anxiety" = 'social.(anxiety|phobia)'
+"anxiety, other than social" = '(?<!social.)anxiety|\bgad\b'
 "PTSD or complex PTSD" = 'ptsd|post.?traumatic stress'
 "OCD" = '\bocd\b|obsessive.compulsive disorder'
-"bipolar disorder" = 'bipolar'
-"mania or hypomania" = 'mania\b'
+"bipolar disorder" = 'bipolar|manic.depress'
+"mania or hypomania" = '\b(hypo)?mani(a|c)\b(?!.depress)'
 "borderline personality disorder" = '\bbpd\b|borderline personality'
 "avoidant personality disorder" = '\bavpd\b|avoidant personality'
 "sleep apnea" = 'apno?ea'

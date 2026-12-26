@@ -404,7 +404,7 @@ def test_scores_are_weighted_and_small_fields_are_not_validated():
     weights = {p: 3.0 if p in ("p30", "p31") else 1.0 for p in eli}
     eli["q"] = {"x"}
     r = pilot.score_fields({"x": "theme"}, eli, model, weights, ["q"], {p: eli[p] for p in list(eli)[:60]})["x"]
-    assert r["precision"]["value"] == round(30 / 32, 3) and r["recall"]["value"] == round(30 / 44, 3)
+    assert r["precision"]["value"] == 0.937 and r["recall"]["value"] == 0.681  # rounded down
     assert (r["self_agreement"], r["result"], r["random_posts"]["model_missed"]) == (1.0, "fails", 1)
     assert pilot.score_fields({"y": "theme"}, eli, model, weights, [], {})["y"]["result"].startswith("not validated")
 
@@ -519,3 +519,15 @@ def test_a_person_codes_some_of_the_pilot_and_nothing_passes_on_one_coding(study
     either = report["extraction"][pilot.EITHER]
     assert either["true_examples"] == sum(bool({HAS, SUSPECTS} & found[p]) for p in first) and either["precision"]["value"] == either["recall"]["value"] == 1
     assert before == {f.name: f.read_bytes() for f in source.iterdir() if f.suffix != ".db"}
+
+
+def test_a_score_just_under_the_mark_is_not_rounded_up_to_it():
+    assert pilot.weighted_share([(True, .7996), (False, .2004)])["value"] == .799
+    assert pilot.weighted_share([(True, 4.0), (False, 1.0)])["value"] == .8
+
+
+def test_condition_spellings_go_to_the_right_group():
+    found = lambda name: set(analysis.other_conditions([("u", name)]))  # noqa: E731
+    assert found("trichotillomania") == {"trichotillomania"} and found("hypomanic episodes") == {"mania or hypomania"}
+    assert found("manic depressive episode") == {"bipolar disorder"} and found("AD/HD") == {"ADHD or ADD"}
+    assert found("social-anxiety") == {"social anxiety"}
