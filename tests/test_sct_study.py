@@ -354,6 +354,35 @@ def test_a_lone_hidden_harm_count_cannot_be_subtracted():
     assert two["outcomes_of_cds_effect"]["mixed or worsened"]["k"] == 32 and three["outcomes_of_cds_effect"]["worsened"]["k"] == 30
 
 
+def harm_tables(**harmed):
+    """Treatment tables for groups of 60 who took atomoxetine, of whom so many had a side effect and gave a "worse" verdict."""
+    people = {g: [authors.Author(f"{g}{i}", "1", outcomes={"atomoxetine": authors.Outcome("improved", side_effects=i < k, verdict="made things worse" if i < k else None)})
+                  for i in range(60)] for g, k in harmed.items()}
+    return {g: analysis.treatment(p, "atomoxetine") for g, p in people.items()}, lambda *g: analysis.treatment(sum((people[x] for x in g), []), "atomoxetine")
+
+
+@pytest.mark.parametrize("where", [("side_effect_of_took",), ("side_effect_of_improved",), ("no_symptom_named_of_took", "made things worse")])
+def test_a_hidden_harm_count_cannot_be_worked_out_from_nested_groups(where):
+    shown = lambda table: "k" in analysis.harm_cell(table, where)  # noqa: E731
+    tables, added = harm_tables(has=20, suspects=15, silent=4)
+    joint = added("has", "suspects")
+    analysis.protect([joint, tables["silent"]])
+    assert not shown(joint) and shown(added("has", "suspects", "silent"))  # else 39 - 35 would give the 4 away
+    analysis.protect([tables["has"], tables["suspects"]], total=joint)
+    assert shown(tables["has"]) and not shown(tables["suspects"])  # else 20 + 15 would bring the 35 back
+
+    tables, added = harm_tables(has=20, suspects=15, silent=12)  # nothing is rare, so nothing is hidden
+    joint = added("has", "suspects")
+    analysis.protect([joint, tables["silent"]])
+    analysis.protect([tables["has"], tables["suspects"]], total=joint)
+    assert shown(joint) and shown(tables["has"]) and shown(tables["suspects"])
+
+
+def test_a_verdict_counts_even_from_someone_who_names_a_symptom_elsewhere():
+    people = [authors.Author(f"x{i}", "1", outcomes={"atomoxetine": authors.Outcome("improved", verdict="did nothing" if i < 12 else None)}) for i in range(40)]
+    assert analysis.treatment(people, "atomoxetine")["no_symptom_named_of_took"]["did nothing"]["k"] == 12
+
+
 def test_effect_domains_come_from_the_codebook(study):
     _, book, _ = study
     assert authors.effect_domains(book).splitlines() == [
@@ -519,6 +548,26 @@ def test_a_person_codes_some_of_the_pilot_and_nothing_passes_on_one_coding(study
     either = report["extraction"][pilot.EITHER]
     assert either["true_examples"] == sum(bool({HAS, SUSPECTS} & found[p]) for p in first) and either["precision"]["value"] == either["recall"]["value"] == 1
     assert before == {f.name: f.read_bytes() for f in source.iterdir() if f.suffix != ".db"}
+
+
+def test_a_pilot_is_scored_only_on_its_whole_sample(study, tmp_path, capsys):
+    conn, book, _ = study
+    conn.execute("VACUUM INTO ?", (str(tmp_path / "pilot.db"),))
+    posts = sorted(pilot.model_facts(conn, pilot.load_codebook(book)[0]))
+    (tmp_path / "weights.json").write_text(json.dumps({"weights": dict.fromkeys(posts[5:], 1.0), "random": posts[:5], "audit": []}))
+    line = lambda kind, p: json.dumps({"kind": kind, "post_id": p, "labels": [], "took": {}}) + "\n"  # noqa: E731
+
+    def score(coded, again):
+        (tmp_path / "codes.jsonl").write_text("".join([line("coded", p) for p in coded] + [line("recoded", p) for p in again]))
+        pilot.score(tmp_path, book)
+    with pytest.raises(SystemExit, match=f"3 of the {len(posts)} drawn posts are not coded"):
+        score(posts[3:], posts[:100])
+    with pytest.raises(SystemExit, match="only 2 posts are coded twice"):
+        score(posts, posts[:2])
+    assert not (tmp_path / "report.json").exists()
+    score(posts, [])  # the second round has not started: nothing can pass yet
+    score(posts, posts[:100])
+    assert (tmp_path / "report.json").exists()
 
 
 def test_a_score_just_under_the_mark_is_not_rounded_up_to_it():

@@ -67,26 +67,40 @@ def outcomes(results: Counter) -> dict:
     return table
 
 
-def hide_harm(table: dict, cell: str) -> None:
+# The harm counts in a treatment table: where each sits.
+HARMS = (("side_effect_of_took",), ("side_effect_of_improved",), ("outcomes_of_cds_effect", "worsened"), ("no_symptom_named_of_took", "made things worse"))
+
+
+def harm_cell(table: dict, where: tuple[str, ...]) -> dict:
+    for key in where:
+        table = table[key]
+    return table
+
+
+def hide_harm(table: dict, where: tuple[str, ...]) -> None:
     """Hide one harm count, and in an outcomes table everything it could be worked out from."""
     hidden = {"shown": "hidden: it would give away a smaller group's count"}
-    if cell == "outcomes_of_cds_effect":
-        o = table[cell]
+    *outer, cell = where
+    if outer == ["outcomes_of_cds_effect"]:
+        o = table[outer[0]]
         both = o["mixed"]["k"] + o["worsened"]["k"]
-        table[cell] = o | {"worsened": hidden, "mixed": {"shown": "given together with worsened"}, "mixed or worsened": share(both, o["worsened"]["n"])}
+        table[outer[0]] = o | {"worsened": hidden, "mixed": {"shown": "given together with worsened"}, "mixed or worsened": share(both, o["worsened"]["n"])}
+    elif outer:
+        table[outer[0]] = table[outer[0]] | {cell: hidden}
     else:
         table[cell] = hidden
 
 
-def protect(parts: list[dict]) -> list[dict]:
+def protect(parts: list[dict], total: dict | None = None) -> list[dict]:
     """Treatment tables whose groups add up to a published total: when one group alone has a hidden harm count, hide
-    the next smallest too, or subtraction would give it."""
-    rare = "reported by fewer than 10"
-    for cell in ("side_effect_of_took", "outcomes_of_cds_effect"):
-        value = lambda t: t[cell]["worsened"] if cell == "outcomes_of_cds_effect" else t[cell]  # noqa: E731
-        if sum(value(t)["shown"] == rare for t in parts) == 1:
-            if known := [t for t in parts if "k" in value(t)]:
-                hide_harm(min(known, key=lambda t: value(t)["k"]), cell)
+    the next smallest too, or subtraction would give it. When the ``total``'s own count is hidden, adding up the
+    groups must not give that away either."""
+    for where in HARMS:
+        cells = [harm_cell(t, where) for t in parts]
+        unknown = sum("k" not in c and c["shown"] != "none reported" for c in cells)
+        if unknown == 1 or (unknown == 0 and total and harm_cell(total, where)["shown"].startswith("hidden")):
+            if known := [t for t in parts if "k" in harm_cell(t, where)]:
+                hide_harm(min(known, key=lambda t: harm_cell(t, where)["k"]), where)
     return parts
 
 
@@ -121,7 +135,7 @@ def holm(p_values: list[float]) -> list[float]:
 
 def corrected(k: int, n: int, accuracy: dict | None) -> float | None:
     """The share improved, allowing for the pilot's error rates: ``improved_recall`` of true improvements
-    and ``not_improved_recall`` of the rest are labelled right (the Rogan-Gladen estimate)."""
+    and ``not_improved_recall`` of the rest are labeled right (the Rogan-Gladen estimate)."""
     if not accuracy or n < MIN_PERCENT:
         return None
     gain = accuracy["improved_recall"] + accuracy["not_improved_recall"] - 1
@@ -134,7 +148,7 @@ def treatment(authors: list[Author], drug: str, accuracy: dict | None = None, am
     took = [a.outcomes[drug] for a in authors if drug in a.outcomes]
     results = Counter(o.result for o in took)
     effect = sum(results[r] for r in COUNTED)
-    unnamed = Counter(o.verdict for o in took if o.result not in COUNTED and o.verdict)
+    unnamed = Counter(o.verdict for o in took if o.verdict)  # also from authors who name a symptom elsewhere
     any_outcome = sum(o.reported for o in took)
     return {
         "took": share(len(took), among or len(authors)),
@@ -199,7 +213,7 @@ def predictions(authors: list[Author]) -> list[dict]:
         final = answer if answer != "supported" or strict_answer == "supported" else "not supported: the stricter count changes the answer"
         out.append({"prediction": text, "estimate": share(k, n), "p_holm": round(p, 5), "answer": final,
                     "stricter_count": {"estimate": share(sk, sn), "p_holm": round(sp, 5), "answer": strict_answer}})
-    out[2]["authors_reporting_on_both"] = share(sum(a for a, _ in both), len(both))
+    out[2]["improved_of_both"] = {"atomoxetine": share(sum(a for a, _ in both), len(both)), "methylphenidate": share(sum(m for _, m in both), len(both))}
     return out
 
 
@@ -243,7 +257,9 @@ def analyse(conn, codebook: Path, accuracy: dict | None = None) -> dict:
 
     def treated(drug: str) -> dict:
         main = {scope: treatment(people, drug, accuracy) for scope, people in scopes.items()}
-        protect([main["say they have CDS"], main["suspect CDS"]])  # they add up to "have or suspect"
+        joint = main["say they have or suspect CDS"]
+        protect([joint, treatment([a for a in authors if a.status == NOT_STATED], drug)])  # with the rest, they add up to all
+        protect([main["say they have CDS"], main["suspect CDS"]], total=joint)
         by_level = [treatment([a for a in authors if a.level == l], drug) for l in LEVELS]
         by_period = [treatment([a for a in authors if a.effect_period.get(drug) == p], drug, among=sum(p in a.active for a in authors)) for p in PERIODS]
         return {"main": main,

@@ -46,6 +46,7 @@ FLAGGED, RANDOM_POSTS = 900, 100        # posts to code: enough for most fields 
 CHECKED = 50                            # posts with a drug report, for another model to check
 BY_HAND, EITHER = 150, "says they have or suspects CDS"
 MIN_ALPHA, MIN_SCORE, MIN_TRUE = 0.67, 0.80, 30
+MIN_AGAIN = 100                          # posts to code twice before anything can pass
 
 
 # ── Choosing the pilot's posts ───────────────────────────────────────────────
@@ -362,6 +363,11 @@ def score(folder: Path, codebook: Path) -> None:
         model = model_facts(conn, groups)
         people = load_authors(conn, groups)
     eli, again = (coded_facts(folder / "codes.jsonl", kind, groups) for kind in ("coded", "recoded"))
+    sample = [*drawn["weights"], *drawn["random"]]
+    if missing := sum(p not in eli for p in sample):
+        sys.exit(f"{missing} of the {len(sample)} drawn posts are not coded: a score needs the whole sample")
+    if 0 < len(again) < (needed := min(MIN_AGAIN, len(sample))):
+        sys.exit(f"only {len(again)} posts are coded twice: a score needs {needed}")
     report = {"fields": score_fields(groups, eli, model, drawn["weights"], drawn["random"], again)}
     if accuracy := direction_accuracy(eli, model, drawn["weights"]):
         (folder / "accuracy.json").write_text(json.dumps(accuracy) + "\n")

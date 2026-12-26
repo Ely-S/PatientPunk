@@ -24,7 +24,7 @@ import sct_data  # noqa: E402,F401  (puts src/ on the path)
 from authors import CDS_GROUPS, DRUGS, NOT_STATED, load_codebook  # noqa: E402
 from coding_page import RESULTS  # noqa: E402
 from local_page import Log  # noqa: E402
-from reading_page import BATCH, FIRST, finished, themes  # noqa: E402
+from reading_page import BATCH, finished, themes  # noqa: E402
 
 MODEL = "gpt-6.1-terra"  # the theme reading and merge of December 2026 were done by gpt-6.2-sol at high effort
 CHECK_MODEL = "gpt-6.2-sol"  # codes 50 posts about the drugs, in one call, to check both other models

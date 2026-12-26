@@ -72,6 +72,7 @@ def test_both_programs_agree(tmp_path, seed, monkeypatch):
         assert sum(results.values()) == theirs["took_it"]
         mine = {k.replace(" ", "_"): results[k] for k in authors.COUNTED}
         assert mine == {k.replace(" ", "_"): v for k, v in theirs["counted"].items()}
+        assert sum(a.outcomes[drug].verdict is not None for a in people if drug in a.outcomes) == theirs["whatever_else_they_reported"]["any verdict naming no symptom"]
         assert results["combination only"] == next(v for k, v in theirs["uncounted"].items() if "combin" in k)
         assert results["after stopping only"] == next(v for k, v in theirs["uncounted"].items() if "stopping" in k)
     monkeypatch.setattr(analysis, "MIN_COUNT", 1)  # show every count, to compare them

@@ -134,7 +134,7 @@ def test_a_complete_approved_site_builds_and_every_page_follows_the_rules(result
         assert "How it unfolds" not in text and "DRAFT" not in text and "None" not in text and "To be filled in" not in text
         assert "<script" not in page and not re.search(r"people with (?:cds|sct)", text, re.IGNORECASE)
         assert not [a for a in read.attrs if a[1] == "src" or (a[0] == "link" and "://" in (a[2] or ""))]  # nothing fetched from elsewhere
-        assert all(re.search(r"\d+ of [\d,]+ authors? \($", text[:m.start()]) for m in re.finditer(r"\d+%; 95% interval", text)), name  # no share without its count
+        assert all(re.search(r"\d+ of [\d,]+ authors? \($", text[:m.start()]) for m in re.finditer(r"[\d.]+%; 95% interval", text)), name  # no share without its count
         assert not re.search(r"\b(?:author|post)\d+\b", text)
         assert "R/SCT" not in text
     who = Text((tmp_path / "out" / "who.html").read_text()).text
@@ -159,6 +159,29 @@ def test_treatments_show_both_groups_harm_and_no_change_in_alphabetical_order(re
     for scope in build_site.SCOPES.values():
         assert text.count(scope) >= len(DRUGS)
     assert text.count("Worsened") >= 6 and text.count("No change") >= 6 and "marks 50%" in text and "nothing here ranks them" in text
+
+
+def test_a_small_share_is_not_rounded_to_nothing():
+    assert build_site.words(analysis.share(10, 5598)) == "10 of 5,598 authors (0.2%; 95% interval 0.1% to 0.3%)"
+    assert build_site.words(analysis.share(424, 5598)) == "424 of 5,598 authors (8%; 95% interval 7% to 8%)"
+
+
+def test_a_label_has_one_name_on_every_page(results):
+    content = made_up_content()
+    content["finding"][0]["title"] = "Holding down a job"  # about "loses jobs"
+    pages = build_site.render(site(results, content))
+    assert "Holding down a job" in pages["index.html"] and "Holding down a job" in pages["methods.html"]
+    named = [m.start() for page in pages.values() for m in re.finditer("loses jobs", page, re.IGNORECASE)]
+    explained = sum(page.count("“loses jobs” in our codebook") for page in pages.values())
+    assert len(named) == explained == 2  # beside its two definitions, and nowhere else
+
+
+def test_rare_conditions_are_folded_away(results):
+    changed = copy.deepcopy(results)
+    changed["who"]["conditions"] = {"ADHD or ADD": analysis.share(1136, 5598), "dyslexia": analysis.share(19, 5598), "other, each under 10": {"shown": "hidden"}}
+    page = build_site.render(site(changed))["who.html"]
+    in_view = re.sub(r"<details>.*?</details>", "", page, flags=re.S)
+    assert "ADHD or ADD" in in_view and "Dyslexia" not in in_view and "Dyslexia" in page and "fewer than 1% of authors" in page
 
 
 def test_groups_that_disagree_are_flagged(results):

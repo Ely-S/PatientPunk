@@ -84,14 +84,14 @@ uv run python studies/sct/ask_model.py check --dir $D/pilot --codebook $BOOK
 small one, and a drug report that the extraction missed can't be among them.
 
 Then score. No post is read more than twice by the same step, so there is no second run of the extraction. `work/labels.log`
-says how many labels both passes found and how many only one did, which shows how steady the labelling is.
+says how many labels both passes found and how many only one did, which shows how steady the labeling is.
 
 ```bash
 uv run python studies/sct/pilot.py score --dir $D/pilot --codebook $BOOK
 ```
 
 A field passes with self-agreement of at least 0.67 and precision and recall of at least 0.80. With fewer than 30 true
-examples it is "not validated", whatever its score. Fix a failing field and test it on new posts, or drop it.
+examples it is "not validated", whatever its score. `score` refuses a sample that isn't fully coded, or a second round of under 100 posts. Fix a failing field and test it on new posts, or drop it.
 New posts come from people the first pilot never touched. Repeat the commands above in a new folder, starting with:
 
 ```bash
@@ -128,7 +128,7 @@ uv run python studies/sct/analysis.py --db $D/sct_2012-10_2026-10_extracted.db -
 uv run python studies/sct/recalculate.py --db $D/sct_2012-10_2026-10_extracted.db --codebook $BOOK --out $D/recalculated.json
 ```
 
-`--accuracy` would add a share improved that allows for labelling mistakes. It is left out: it only covers posts where both models saw an
+`--accuracy` would add a share improved that allows for labeling mistakes. It is left out: it only covers posts where both models saw an
 effect, and the third pilot showed that reports of no improvement are missed more often than improvements, so it would look more exact than it is.
 
 `recalculate.py` works the published figures out again with separate code.
