@@ -1,0 +1,38 @@
+# How the "other conditions" authors name are grouped. Made after the results were seen, because one condition was being
+# counted under several spellings. analysis.py and recalculate.py both read this file and count separately.
+# A name can fall in several groups ("audhd"); one that fits none keeps its own name. Patterns are case-insensitive.
+
+cds = 'sluggish cognitive|slow cognitive|cognitive disengagement|\bsct\b|\bcds\b'  # what the study is about, so never an "other" condition
+
+not_conditions = ["illness", "mental illness", "mental health issues", "condition", "unspecified condition", "disorder", "disability",
+                  "trauma", "childhood trauma", "burnout", "stress", "withdrawal"]
+
+[merge]
+"ADHD or ADD" = '\baud?hd\b|\badhd|\badd\b|attention.deficit'
+"autism" = 'autis|asperger|\basd\b|\baudhd\b'
+"depression" = '\bdepress|\bmdd\b|dysthymi'
+"social anxiety" = 'social (anxiety|phobia)'
+"anxiety, other than social" = '(?<!social )anxiety|\bgad\b'
+"PTSD or complex PTSD" = 'ptsd|post.?traumatic stress'
+"OCD" = '\bocd\b|obsessive.compulsive disorder'
+"bipolar disorder" = 'bipolar'
+"mania or hypomania" = 'mania\b'
+"borderline personality disorder" = '\bbpd\b|borderline personality'
+"avoidant personality disorder" = '\bavpd\b|avoidant personality'
+"sleep apnea" = 'apno?ea'
+"insomnia" = 'insomnia'
+"hypersomnia" = 'hypersomnia'
+"ME/CFS" = '\bcfs\b|chronic fatigue syndrome|myalgic'
+"IBS" = '\bibs\b|irritable bowel'
+"long covid" = 'long.?covid|post.?covid'
+"high blood pressure" = 'high blood pressure|^hypertension'
+"hypothyroidism" = 'hypothyroid|hashimoto'
+"iron deficiency or anemia" = 'iron deficien|low iron|\banemia|\banaemia'
+"vitamin D deficiency" = 'vitamin d (deficien|insufficien)|low vitamin d\b'
+"acid reflux" = 'reflux|\bgerd\b'
+"allergies" = 'allerg'
+"migraine" = 'migraine'
+"POTS" = '\bpots\b|postural orthostatic'
+"concussion or brain injury" = 'concussion|\btbi\b|brain injury'
+"dyspraxia" = 'dyspraxi'
+"auditory processing disorder" = '^apd$|auditory processing'

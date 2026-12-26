@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import sqlite3
 import tomllib
 from contextlib import closing
@@ -177,6 +178,25 @@ def predictions(conn: sqlite3.Connection) -> dict:
     return result
 
 
+def conditions(conn: sqlite3.Connection) -> dict[str, int]:
+    """Eligible authors per condition, counted in SQL from the shared grouping rules (site/conditions.toml)."""
+    rules = tomllib.loads((Path(__file__).parent / "site" / "conditions.toml").read_text(encoding="utf-8"))
+    conn.create_function("regexp", 2, lambda pattern, text: re.search(pattern, text, re.I) is not None, deterministic=True)
+    conn.executescript("CREATE TEMP TABLE rule (name TEXT, pattern TEXT); CREATE TEMP TABLE ignored (name TEXT)")
+    conn.executemany("INSERT INTO rule VALUES (?, ?)", rules["merge"].items())
+    conn.executemany("INSERT INTO ignored VALUES (?)", [(name,) for name in rules["not_conditions"]])
+    return dict(conn.execute("""
+        WITH said AS (SELECT DISTINCT c.user_id, lower(c.condition_name) AS name FROM conditions_latest c
+                      JOIN eligible USING (user_id) WHERE c.condition_type = 'illness'),
+             grouped AS (SELECT s.user_id, s.name AS said, r.name FROM said s JOIN rule r ON s.name REGEXP r.pattern)
+        SELECT name, count(DISTINCT user_id) FROM (
+            SELECT user_id, name FROM grouped
+            UNION ALL
+            SELECT user_id, name FROM said WHERE name NOT IN (SELECT said FROM grouped)
+                AND name NOT IN (SELECT name FROM ignored) AND NOT name REGEXP ?)
+        GROUP BY name""", (rules["cds"],)))
+
+
 def recalculate(db: Path, codebook: Path) -> dict:
     symptoms, labels = read_codebook(codebook)
     with closing(sqlite3.connect(f"{db.resolve().as_uri()}?mode=ro", uri=True)) as conn:
@@ -198,6 +218,8 @@ def recalculate(db: Path, codebook: Path) -> dict:
                 "coalesce(sum(bad_verdict), 0) FROM outcome WHERE drug = ?", (drug,)).fetchone()
             treatments[drug] = {
                 "took_it": sum(found.values()),
+                "took_it_have_or_suspect": conn.execute(
+                    "SELECT count(*) FROM took JOIN eligible USING (user_id) WHERE drug = ? AND status IN (?, ?)", (drug, HAS, SUSPECTS)).fetchone()[0],
                 "reported_cds_symptom_effect": sum(found.get(o, 0) for o in COUNTED),
                 "counted": {o: found.get(o, 0) for o in COUNTED},
                 "uncounted": {o: found.get(o, 0) for o in UNCOUNTED},
@@ -209,10 +231,10 @@ def recalculate(db: Path, codebook: Path) -> dict:
                 },
             }
 
-        reported = {(label, status): n for label, status, n in conn.execute(
+        reported, denied = ({(label, status): n for label, status, n in conn.execute(
             "SELECT l.label, e.status, count(DISTINCT e.user_id) FROM post_labels_latest l "
             "JOIN item i ON i.post_id = l.post_id JOIN eligible e ON e.user_id = i.user_id "
-            "WHERE l.stance = 'reports' GROUP BY l.label, e.status")}
+            "WHERE l.stance = ? GROUP BY l.label, e.status", (stance,))} for stance in ("reports", "denies"))
         label_counts = {}
         for label in labels:
             have, suspect = reported.get((label, HAS), 0), reported.get((label, SUSPECTS), 0)
@@ -224,6 +246,8 @@ def recalculate(db: Path, codebook: Path) -> dict:
             "treatments": treatments,
             "predictions": predictions(conn),
             "labels": label_counts,
+            "labels_denied": {label: denied.get((label, HAS), 0) + denied.get((label, SUSPECTS), 0) for label in labels},
+            "conditions": conditions(conn),
         }
 
 

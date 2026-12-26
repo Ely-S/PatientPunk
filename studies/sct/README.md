@@ -133,8 +133,31 @@ effect, and the third pilot showed that reports of no improvement are missed mor
 
 `recalculate.py` works the published figures out again with separate code.
 
-**7. Website.** `uv run python studies/sct/build_site.py --help`. It is built from the aggregates; no model runs when someone
-visits. **Eli approves the website and anything published**, and runs the member review.
+**7. Website.** It is built from the aggregates; no model runs when someone visits.
+
+```bash
+uv run python studies/sct/group_accuracy.py --pilot $D/pilot_3=$BOOK --pilot $D/pilot_2=/path/to/codebook_v2.toml --out $D/site/group_accuracy.json
+uv run python studies/sct/build_site.py --results $D/site/results.json --codebook $BOOK --content $D/site/content.toml \
+    --report $D/pilot_3/report.json --group $D/site/group_accuracy.json --out $D/site/draft --draft
+```
+
+`group_accuracy.py` scores "say they have or suspect CDS" as one group on the pilots' existing coding. `site/conditions.toml` lists which
+spellings count as the same condition; `analysis.py` and `recalculate.py` both read it and count separately. These were added after the
+full run and after seeing results, so `freeze.py verify` now reports changes. The site's Methods page lists every choice made after the results.
+
+Examples in members' words are never shown, only paraphrases, and only after a person has checked each one:
+
+```bash
+uv run python studies/sct/paraphrase.py make   --dir $D/site/paraphrases --db $D/sct_2012-10_2026-10_extracted.db --codebook $BOOK
+uv run python studies/sct/paraphrase.py review --dir $D/site/paraphrases
+uv run python studies/sct/paraphrase.py apply  --dir $D/site/paraphrases --content $D/site/content.toml
+```
+
+`make` draws up to three posts for each theme, one per author, and `gpt-6-luna` writes one anonymous sentence about each. It leaves out posts
+about the three medicines and posts that mention self-harm, and rejects a sentence that shares five words in a row with its post. This reads
+those few posts a third time, which Eli allowed for this sample only. `review` opens a page on this computer; `apply` adds only what was approved.
+
+**Eli approves the website and anything published**, and runs the member review.
 
 ## Reading or checking by hand
 
@@ -146,15 +169,16 @@ uv run python studies/sct/reading_page.py --dir $D/reading
 
 This writes `log.jsonl` beside the model's log and does not mix with it.
 
-`coding_page.py` writes to the same `codes.jsonl` as `ask_model.py`, and skips posts already coded there. To check the model's coding,
-code in a folder of your own:
+To check the models' coding, code 150 of the pilot's posts without seeing any model's answer:
 
 ```bash
-mkdir $D/pilot_by_hand && cp $D/pilot/items.jsonl $D/pilot/authors.jsonl $D/pilot_by_hand/
-uv run python studies/sct/coding_page.py --dir $D/pilot_by_hand --codebook $BOOK --what posts
+uv run python studies/sct/pilot.py hand-draw  --from $D/pilot_3 --dir $D/pilot_by_hand --codebook $BOOK
+uv run python studies/sct/coding_page.py --dir $D/pilot_by_hand --codebook $BOOK
+uv run python studies/sct/pilot.py hand-score --from $D/pilot_3 --dir $D/pilot_by_hand --codebook $BOOK
 ```
 
-Posts come in random order, so stopping early still leaves a random subset. No script compares the two sets of codes yet.
+`hand-score` compares both the extraction and Terra's coding with the person's, at any point. The posts come in random order, so stopping early
+still gives a valid, less precise result. Nothing counts as passing until the person has coded some posts a second time, at least 14 days later.
 
 ## Files
 
@@ -165,6 +189,7 @@ Posts come in random order, so stopping early still leaves a random subset. No s
 | `run_extraction.py` | Every extraction step on one database |
 | `pilot.py`, `freeze.py` | Sample and score; record what the study runs with |
 | `analysis.py`, `recalculate.py`, `build_site.py` | Results, their independent check, the website |
+| `group_accuracy.py`, `paraphrase.py` | Accuracy of the joint CDS group; paraphrased examples and their review page |
 | `reading_page.py`, `coding_page.py`, `local_page.py` | The optional pages for reading and coding by hand |
 
 Tests use invented posts only: `uv run pytest -q tests/test_sct_*.py`.

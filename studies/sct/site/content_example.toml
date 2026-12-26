@@ -8,7 +8,10 @@ approved_on = ""                 # YYYY-MM-DD
 # Labels, symptom groups or drugs that did not pass the pilot: described in words, never with a number.
 without_counts = []
 
+# A label that just missed the pass mark can keep its number: the site marks it.
+
 [site]
+summary = ["Invented: members write most about work."]   # the main points, in words only: the numbers come from the results
 title = "What r/SCT members say"
 data_from = "October 2012"
 data_to = "October 2026"
@@ -30,7 +33,8 @@ checked_by_hand = ""             # with "model and person": what the person chec
 [[finding]]
 about = "loses jobs"
 title = "Work is where it shows first"
-text = "Invented: authors describe being let go for being slow, not for being wrong."
+text = "Invented: authors describe being let go for being slow, not for being wrong."   # always in view
+evidence = "Invented: one study found the same."   # folded away with the citations and limits
 # Paraphrases only. "checked" is the date a web search failed to find the post and no identifying details were combined.
 paraphrases = [{ text = "Invented: they lost two jobs in a year for being too slow.", checked = "2027-01-01" }]
 research = "consistent"          # or "in tension", "mixed or indirect evidence", "no directly relevant study found"
@@ -39,6 +43,13 @@ citations = [{ text = "Invented A. et al., 2020", url = "https://doi.org/10.0000
 # search = { terms = "...", database = "PubMed", date = "2027-01-01" }
 limits = "Invented: authors with a bad experience may be more likely to post."
 # safety = { text = "...", url = "https://an-official-source" }   # wherever a reader could come to harm
+
+# The published symptoms, shown in one table. "adults" needs an entry for each, saying how it held up in adults.
+[published]
+text = "Invented: what the words in the last column mean."
+citations = [{ text = "Invented B. et al., 2021", url = "https://doi.org/10.0000/invented2" }]
+[published.adults]
+daydreams = "Held up"
 
 # Open questions: findings with no relevant study that would be worth a clinical one.
 [[question]]

@@ -1,4 +1,5 @@
 """The website generator, on made-up authors run through the real analysis, so the page and results.json can't drift apart."""
+import contextlib
 import copy
 import json
 import random
@@ -17,7 +18,7 @@ sys.path.insert(0, str(ROOT / "studies" / "sct"))
 
 import analysis  # noqa: E402
 import build_site  # noqa: E402
-from authors import DRUGS, HAS, NOT, SUSPECTS  # noqa: E402
+from authors import CDS_GROUPS, DRUGS, HAS, NOT, SUSPECTS  # noqa: E402
 
 LABELS = {HAS: "status", SUSPECTS: "status", NOT: "status", "daydreams": "daydreaming", "zones out": "daydreaming", "slow thinking": "mental confusion",
           "tires easily": "low activity", "brain fog": "other symptom", "loses jobs": "daily impact", "time slips away": "theme", "feels <different>": "theme"}
@@ -70,15 +71,21 @@ def made_up_results(folder: Path) -> dict:
 def made_up_report() -> dict:
     score = {"value": .9, "low": .82, "high": .95, "posts": 60}
     fields = [HAS, SUSPECTS, NOT, "brain fog", "loses jobs", "time slips away", "feels <different>", "any daydreaming symptom", "any mental confusion symptom",
-              "any low activity symptom", "daydreams", "mixed", *(f"took {d}" for d in DRUGS), "CDS-symptom effect", "improved", "not improved"]
+              "any low activity symptom", "daydreams", "zones out", "slow thinking", "tires easily", "mixed", *(f"took {d}" for d in DRUGS), "CDS-symptom effect", "improved", "not improved"]
     return {"fields": {f: {"result": "passes", "true_examples": 50, "precision": score, "recall": score, "self_agreement": .8} for f in fields},
             "coded_by": "gpt-6.1-terra"}
+
+
+def made_up_group(result: str = "passes") -> dict:
+    score = {"value": .9, "low": .82, "high": .95, "posts": 60}
+    return {"pilots": [{"pilot": "pilot_3", "result": result, "true_examples": 200, "precision": score, "recall": score, "self_agreement": .91}]}
 
 
 def made_up_content() -> dict:
     content = tomllib.loads((ROOT / "studies/sct/site/content_example.toml").read_text())
     content.update(approved=True, approved_by="Tester", approved_on="2027-02-01")
     content["site"].update(predictions_url="https://example.org/stamp", personal_stake="Invented stake.", removal_contact="Invented contact.", member_review="Invented review.")
+    content["published"]["adults"] = {n: "Held up" for n, g in LABELS.items() if g in CDS_GROUPS}
     content["finding"] += [{"about": d, "title": f"Reports on {d}", "text": "Invented.", "research": "no directly relevant study found", "limits": "Invented.",
                             "search": {"terms": d, "database": "PubMed", "date": "2027-01-01"}} for d in DRUGS]
     return content
@@ -89,8 +96,8 @@ def results(tmp_path_factory):
     return made_up_results(tmp_path_factory.mktemp("site"))
 
 
-def site(results, content=None, report=None, draft=False):
-    return build_site.Site(results, tomllib.loads(CODEBOOK), content or made_up_content(), made_up_report() if report is None else report, draft)
+def site(results, content=None, report=None, draft=False, group=None):
+    return build_site.Site(results, tomllib.loads(CODEBOOK), content or made_up_content(), made_up_report() if report is None else report, draft, group or made_up_group())
 
 
 class Text(HTMLParser):
@@ -178,9 +185,10 @@ def test_every_small_cell_state_is_words():
     (lambda c, r: c["site"].update(removal_contact=""), "removal_contact is empty"),
     (lambda c, r: c["site"].update(personal_stake=" "), "personal_stake is empty"),
     (lambda c, r: r["fields"]["loses jobs"].update(result="fails"), "'loses jobs' would be shown with a count but the pilot says: fails"),
-    (lambda c, r: r["fields"].pop("any daydreaming symptom"), "without_counts: daydreams, zones out"),
+    (lambda c, r: r["fields"].pop("zones out"), "without_counts: zones out"),
     (lambda c, r: r["fields"]["improved"].update(result="coded once so far"), "coded once so far"),
-    (lambda c, r: r["fields"][HAS].update(result="fails"), f"'{HAS}' would be shown"),
+    (lambda c, r: c["published"]["adults"].pop("zones out"), "says nothing about 'zones out'"),
+    (lambda c, r: c["published"].update(citations=[]), "[published] citations is empty"),
     (lambda c, r: c["finding"][0].update(research="proves it"), "research must be one of"),
     (lambda c, r: c["finding"][0].update(citations=[]), "at least one citation"),
     (lambda c, r: c["finding"][1].update(search={}), "give the search used"),
@@ -209,9 +217,9 @@ def test_what_did_not_pass_can_be_described_without_a_number(results):
     assert s.problems() == []
     pages = build_site.render(s)
     card = next(a for a in pages["index.html"].split("<article")[1:] if "Work is where it shows first" in a)
-    assert "Described without a number" in card and " authors (" not in card
+    assert "No number: the labels for this failed" in card and " authors (" not in card
     section = pages["treatments.html"].split('id="methylphenidate"')[1].split("Three predictions")[0]
-    assert "Described without numbers" in section and "%" not in section and " authors" not in section
+    assert "described without numbers" in section and "%" not in section and "Took it" not in section
     listed, answered = pages["treatments.html"].split("Not judged")[1].split("</ul>", 1)
     assert "more report improvement on atomoxetine than on methylphenidate" in listed and "more report improvement on atomoxetine than on methylphenidate" not in answered
 
@@ -258,3 +266,86 @@ def test_predictions_that_cannot_be_judged_are_listed_without_an_answer(results)
     section = Text(build_site.render(site(results, content))["treatments.html"]).text.split("Three predictions made in advance")[1]
     assert all(p["prediction"] in section for p in results["predictions"]) and "Not judged" in section
     assert "p =" not in section and "Inconclusive" not in section
+
+
+def test_a_drug_shows_how_many_took_it_even_when_its_results_cannot_be_shown(results):
+    page = build_site.render(site(results, made_up_content() | {"without_counts": list(DRUGS)}))["treatments.html"]
+    for drug in DRUGS:
+        section = re.sub(r"<[^>]+>", " ", page.split(f'id="{drug}"')[1].split("<h2")[0])
+        took = results["treatments"][drug]["main"][build_site.ALL]["took"]
+        assert f'{took["k"]} of {took["n"]} authors' in section and "described without numbers" in section
+        assert not re.search("Improved|Worsened|side effect", section)
+    assert "marks 50%" not in page
+
+
+def test_a_label_that_just_missed_is_marked_and_one_that_missed_by_more_is_not_shown(results):
+    report = made_up_report()
+    miss = lambda field, p, r: report["fields"][field].update(result="fails", precision={"value": p, "low": .7, "high": .9, "posts": 60}, recall={"value": r, "low": .7, "high": .9, "posts": 60})  # noqa: E731
+    miss("slow thinking", .77, .87)
+    miss("tires easily", .81, .776)
+    miss("zones out", .769, .9)
+    miss("brain fog", .79, .79)
+    miss(HAS, .84, .78)
+    s = site(results, report=report)
+    assert [f for f in report["fields"] if s.near(f)] == ["slow thinking", "tires easily"]
+    assert [p.split("'")[1] for p in s.problems()] == ["brain fog", "zones out"] or [p.split("'")[1] for p in s.problems()] == ["zones out", "brain fog"]
+    pages = build_site.render(site(results, made_up_content() | {"without_counts": ["zones out", "brain fog"]}, report))
+    assert "just missed our accuracy mark: precision 0.77, recall 0.87" in pages["symptoms.html"] and "just missed our accuracy mark" in pages["index.html"]
+    report["fields"]["slow thinking"]["self_agreement"] = .5
+    assert not s.near("slow thinking")
+
+
+def test_labels_are_shown_for_one_group_that_has_to_pass(results):
+    pages = build_site.render(site(results))
+    assert "say they have or suspect CDS" in pages["index.html"] and "authors who suspect CDS" not in "".join(pages.values())
+    assert "worked out after the results" in pages["methods.html"] and "Changed after we saw the results" in pages["methods.html"]
+    failed = site(results, group=made_up_group("fails"))
+    assert len(failed.problems()) == 1 and "would be shown with counts but its accuracy says: fails" in failed.problems()[0]
+    assert "not validated" in build_site.render(failed)["who.html"]
+
+
+def test_who_says_they_do_not_have_it_never_blocks_and_is_explained(results):
+    report = made_up_report()
+    report["fields"][NOT]["result"] = report["fields"][HAS]["result"] = "not validated: too few examples"
+    s = site(results, report=report)
+    assert s.problems() == [] and "used only for this" in build_site.render(s)["who.html"] and "used only to leave authors out" in build_site.render(s)["methods.html"]
+
+
+def test_few_denials_are_named_without_a_count(results):
+    changed = copy.deepcopy(results)
+    cells = changed["labels"][build_site.EITHER]
+    cells["brain fog"]["denies"], cells["daydreams"]["denies"], cells["loses jobs"]["denies"] = analysis.harm(3, 240), analysis.harm(12, 240), analysis.harm(0, 240)
+    pages = build_site.render(site(changed))
+    assert "not true of them: fewer than 10 authors" in pages["symptoms.html"] and " 3 of 240" not in pages["symptoms.html"]
+    assert "not true of them: 12 of 240 authors" in pages["symptoms.html"]
+    card = next(a for a in pages["index.html"].split("<article")[1:] if "Work is where it shows first" in a)
+    assert "not true of them" not in card.split("</article>")[0]
+
+
+def test_safety_notes_and_paraphrases_are_never_folded_away(results):
+    content = made_up_content()
+    content["finding"][0]["safety"] = {"text": "Invented danger.", "url": "https://example.org/safe"}
+    page = build_site.render(site(results, content))["index.html"]
+    in_view = re.sub(r"<details>.*?</details>", "", page, flags=re.S)
+    assert "Invented danger." in in_view and "lost two jobs in a year" in in_view
+    assert "Invented: one study found the same." in page and "Invented: one study found the same." not in in_view
+
+
+def test_spellings_of_one_condition_count_each_author_once():
+    rows = [("a", "adhd"), ("a", "add"), ("a", "ADHD, inattentive type"), ("b", "adhd-pi"), ("c", "audhd"), ("d", "sct"), ("d", "cds (sct)"), ("e", "adhd/sct"),
+            ("f", "burnout"), ("g", "social anxiety"), ("h", "generalized anxiety disorder"), ("i", "aphantasia"), ("j", "major depressive disorder"), ("j", "addiction")]
+    assert analysis.other_conditions(rows) == {"ADHD or ADD": 4, "autism": 1, "social anxiety": 1, "anxiety, other than social": 1, "aphantasia": 1, "depression": 1, "addiction": 1}
+
+
+def test_the_joint_group_is_scored_as_one_status(tmp_path, monkeypatch):
+    """Mixing up "has" and "suspects" is no mistake for the joint group; missing both is."""
+    import group_accuracy
+    (tmp_path / "weights.json").write_text(json.dumps({"weights": {str(i): 1.0 for i in range(80)}, "random": []}))
+    (tmp_path / "book.toml").write_text(CODEBOOK)
+    coded = {str(i): {HAS} if i < 40 else set() for i in range(80)}
+    model = {str(i): {SUSPECTS} if i < 36 else {NOT} if i < 76 else {HAS} for i in range(80)}
+    monkeypatch.setattr(group_accuracy, "read_only", lambda path: contextlib.nullcontext())
+    monkeypatch.setattr(group_accuracy.pilot, "model_facts", lambda conn, groups: model)
+    monkeypatch.setattr(group_accuracy.pilot, "coded_facts", lambda path, kind, groups: coded)
+    score = group_accuracy.score(tmp_path, tmp_path / "book.toml")
+    assert (score["result"], score["true_examples"], score["precision"]["value"], score["recall"]["value"]) == ("passes", 40, .9, .9)

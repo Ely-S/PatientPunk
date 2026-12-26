@@ -29,6 +29,7 @@ def fill(path: Path, rng: random.Random) -> None:
         users = [f"u{i}" for i in range(150)] + ["deleted"]
         conn.executemany("INSERT INTO users VALUES (?, 'SCT', 0)", [(u,) for u in users])
         conn.executemany("INSERT INTO user_profiles (user_id, run_id, ever_minor) VALUES (?, 4, ?)", [(u, rng.choice([None, 0, 0, 1])) for u in users[:40]])
+        said = ("adhd", "add", "adhd-pi", "audhd", "sct", "adhd/sct", "social anxiety", "gad", "ME/CFS", "burnout", "aphantasia", "autism")
         for n in range(500):
             post, body = f"p{n:03}", rng.choice(["text"] * 9 + ["[removed]"])
             conn.execute("INSERT INTO posts (post_id, user_id, body_text, post_date, scraped_at) VALUES (?, ?, ?, ?, 0)",
@@ -36,6 +37,9 @@ def fill(path: Path, rng: random.Random) -> None:
             conn.executemany("INSERT INTO post_runs VALUES (?, ?)", [(3, post)] + [(4, post)] * (rng.random() > 0.02))  # some never read
             conn.executemany("INSERT INTO post_labels VALUES (3, ?, ?, ?, 'q')",
                              [(post, l, rng.choice(["reports"] * 4 + ["denies"])) for l in rng.sample(list(LABELS), rng.choice([0, 0, 1, 2, 3]))])
+            if rng.random() < .4:
+                conn.execute("INSERT INTO conditions (run_id, user_id, post_id, condition_type, condition_name) SELECT 4, user_id, post_id, ?, ? FROM posts WHERE post_id = ?",
+                             (rng.choice(["illness"] * 5 + ["symptom"]), rng.choice(said), post))
             for drug in rng.sample([1, 2, 3], rng.choice([0, 1, 1, 2])):
                 for _ in range(rng.choice([1, 1, 2])):  # classified twice: only the newest report counts
                     report = conn.execute("INSERT INTO treatment_reports (run_id, post_id, user_id, drug_id, sentiment, signal_strength) "
@@ -55,6 +59,11 @@ def test_both_programs_agree(tmp_path, seed, monkeypatch):
     second = recalculate.recalculate(db, book)
     with sct_data.read_only(db) as conn:
         people = list(authors.load_authors(conn, authors.load_codebook(book)[0]).values())
+        said = [r for r in conn.execute("SELECT user_id, condition_name FROM conditions_latest WHERE condition_type = 'illness'") if r[0] in {a.user_id for a in people}]
+    assert analysis.other_conditions(said) == second["conditions"] and len(second["conditions"]) > 4
+    either = [a for a in people if a.status in (authors.HAS, authors.SUSPECTS)]
+    assert {d: sum(d in a.outcomes for a in either) for d in authors.DRUGS} == {d: t["took_it_have_or_suspect"] for d, t in second["treatments"].items()}
+    assert {l: sum(l in a.denies for a in either) for l, g in LABELS.items() if g != "status"} == second["labels_denied"]
     assert len(people) == second["authors"]["eligible"] > 50
     assert Counter(a.status for a in people) == Counter(second["authors"]["by_status"])
     for drug in authors.DRUGS:

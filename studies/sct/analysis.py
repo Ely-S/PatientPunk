@@ -7,6 +7,7 @@ Written before any result existed. The output has counts only: no usernames, pos
 import argparse
 import json
 import re
+import tomllib
 from collections import Counter
 from itertools import combinations
 from pathlib import Path
@@ -17,6 +18,7 @@ from scipy.stats import binomtest
 from sct_data import LEVELS, PERIODS, read_only, require_complete
 
 ALPHA = 0.05
+CONDITIONS = Path(__file__).parent / "site" / "conditions.toml"
 # Side effects by name, fixed before any result: the common ones on the three drugs' labels. The first match counts.
 SIDE_EFFECTS = {name: re.compile(pattern, re.IGNORECASE) for name, pattern in {
     "suicidal thoughts": r"suicid|self.?harm",
@@ -50,7 +52,7 @@ def share(k: int, n: int) -> dict:
 
 
 def harm(k: int, n: int) -> dict:
-    """A reported harm is never hidden for being rare: under 10 authors it is named, without a count."""
+    """What is never hidden for being rare, like a reported harm: under 10 authors it is named, without a count."""
     return share(k, n) if k >= MIN_COUNT else {"shown": "reported by fewer than 10" if k else "none reported"}
 
 
@@ -92,6 +94,21 @@ def who(counts: Counter, n: int) -> dict:
     """A table about who people are: counts under 10 are hidden too, as one total when there are several."""
     shown = {value: share(k, n) for value, k in counts.most_common() if k >= MIN_COUNT}
     return shown | ({"other, each under 10": {"shown": "hidden"}} if len(shown) < len(counts) else {})
+
+
+def other_conditions(rows) -> Counter:
+    """Authors per condition, from (author, condition name): one author counts once per condition, however they spell it.
+    CDS itself and words that name no condition are left out; site/conditions.toml has the rules."""
+    rules = tomllib.loads(CONDITIONS.read_text(encoding="utf-8"))
+    merge = {name: re.compile(pattern, re.IGNORECASE) for name, pattern in rules["merge"].items()}
+    cds, people = re.compile(rules["cds"], re.IGNORECASE), {}
+    for user, said in rows:
+        names = [name for name, pattern in merge.items() if pattern.search(said)]
+        if not names and not cds.search(said) and said.lower() not in rules["not_conditions"]:
+            names = [said.lower()]
+        for name in names:
+            people.setdefault(name, set()).add(user)
+    return Counter({name: len(users) for name, users in people.items()})
 
 
 def holm(p_values: list[float]) -> list[float]:
@@ -187,9 +204,9 @@ def predictions(authors: list[Author]) -> list[dict]:
 
 
 def label_table(authors: list[Author], groups: dict[str, str]) -> dict:
-    """How many authors report each symptom, theme or impact, and how many deny it."""
+    """How many authors report each symptom, theme or impact, and how many deny it (no count under 10)."""
     n = len(authors)
-    return {l: {"group": g, "reports": share(sum(l in a.labels for a in authors), n), "denies": share(sum(l in a.denies for a in authors), n)}
+    return {l: {"group": g, "reports": share(sum(l in a.labels for a in authors), n), "denies": harm(sum(l in a.denies for a in authors), n)}
             for l, g in groups.items() if g != "status"}
 
 
@@ -219,8 +236,8 @@ def analyse(conn, codebook: Path, accuracy: dict | None = None) -> dict:
     symptoms = [l for l, g in groups.items() if g in (*CDS_GROUPS, "other symptom")]
     ids = {a.user_id for a in authors}
     profiles = [r for r in conn.execute("SELECT user_id, age, sex, location FROM user_profiles_latest") if r[0] in ids]
-    conditions = Counter(name for user, name in conn.execute(
-        "SELECT user_id, condition_name FROM conditions_latest WHERE condition_type = 'illness'") if user in ids)
+    conditions = other_conditions(r for r in conn.execute(
+        "SELECT user_id, condition_name FROM conditions_latest WHERE condition_type = 'illness'") if r[0] in ids)
     age = Counter("under 25" if r[1] < 25 else "25 to 34" if r[1] < 35 else "35 to 44" if r[1] < 45 else "45 or over" for r in profiles if r[1])
     sex = Counter(r[2] for r in profiles if r[2])
 
@@ -237,7 +254,8 @@ def analyse(conn, codebook: Path, accuracy: dict | None = None) -> dict:
 
     return {
         "authors": len(authors),
-        "status": {s: share(sum(a.status == s for a in authors), len(authors)) for s in (HAS, SUSPECTS, NOT_STATED)},
+        "status": {s: share(sum(a.status == s for a in authors), len(authors)) for s in (HAS, SUSPECTS, NOT_STATED)}
+                  | {"say they have or suspect CDS": share(len(either), len(authors))},
         "predictions": predictions(authors),
         "predictions_repeated_in_have_or_suspect": predictions(either),
         "treatments": {drug: treated(drug) for drug in DRUGS},

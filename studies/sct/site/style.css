@@ -46,5 +46,10 @@ th, td { text-align: left; vertical-align: top; padding: .45rem .7rem .45rem 0; 
 th .soft { font-weight: 400; }
 th .tag { white-space: normal; display: inline-block; }
 details { margin: 1rem 0; border-top: 1px solid var(--line); padding-top: .6rem; } summary { cursor: pointer; font-weight: 600; }
+.finding details, .finding .notice { margin-bottom: 0; } .finding details { margin-top: .8rem; } details h4 { margin: 1rem 0 .15rem; font-size: .95rem; }
+.short { padding-left: 1.2rem; } .short li { margin: .4rem 0; }
+.chart { background: var(--card); border: 1px solid var(--line); border-radius: .5rem; padding: .6rem 1.2rem; margin: 1rem 0 1.4rem; }
+.wide .tag { white-space: normal; display: inline-block; margin-top: .2rem; } @media (max-width: 36rem) { .wide th, .wide td { min-width: 5.6rem; } }
+.fig .tag { white-space: normal; display: inline-block; }
 footer { border-top: 1px solid var(--line); margin-top: 3rem; padding: 1.2rem 0 3rem; font-size: .93rem; color: var(--soft); }
 @media print { nav, .skip { display: none; } }
