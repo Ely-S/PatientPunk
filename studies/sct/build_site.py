@@ -336,12 +336,13 @@ def index_page(site: Site) -> str:
     sections = "".join(label_section(site, g, capital(g if g != "theme" else "what members describe")) for g in groups)
     points = "".join(f"<li>{esc(point)}</li>" for point in site.site.get("summary", []))
     shown = chart(site)
+    rerun = ' That check was made on a trial reading, and some answers changed in the full one. <a href="methods.html#rerun">What changed</a>.' if site.site.get("rerun") else ""
     limits = ("<p>We count what people chose to write. A number here is the share of authors who mentioned something, not how common it is. "
               f"Not mentioning something doesn’t mean it is absent. Most authors don’t state their age, so some may be under 18.</p>{whose(site)}")
     return sections and f"""<p class="lead">What members of the r/SCT community on Reddit say about living with cognitive disengagement syndrome
         (CDS, formerly called sluggish cognitive tempo or SCT).</p>
         {f'<h2>In short</h2><ul class="short">{points}</ul>' if points else ""}
-        {f'<h2>What members mention most</h2>{limits}<p>The chart shows only labels that passed our accuracy check, and those that just missed it, which are marked. The thin line on each bar shows the 95% interval.</p><div class="chart">{shown}</div>' if shown else ""}
+        {f'<h2>What members mention most</h2>{limits}<p>The chart shows only labels that passed our accuracy check, and those that just missed it, which are marked. The thin line on each bar shows the 95% interval.{rerun}</p><div class="chart">{shown}</div>' if shown else ""}
         {"" if shown else limits}{sections}{repeats(site, site.label_names(groups), 'Reports')}"""
 
 
@@ -442,6 +443,9 @@ def exploratory_section(site: Site, drug: str) -> str:
     helped = (table(f"What members say {drug} helped with", ["Symptom", "Improved", "Got worse"],
                     [[esc(title.get(s, capital(s))), *(esc(capital(words(few(o[r])))) for r in ("improved", "worsened"))] for s, o in enough])
               if enough else '<p class="soft">No symptom was mentioned by enough authors to show.</p>')
+    before, after = main[ALL]["outcomes_of_cds_effect"]["improved"].get("n", 0), active["improved"].get("n", 0)
+    left = (f" This leaves {after:,} of the {before:,} authors. For the others, the only clear outcome was about low activity, so the two results are not about the same people."
+            if 10 <= after < before else "")
     return (f'<div class="finding"><h3>Exploratory results <span class="tag">not validated</span></h3><p class="soft"><a href="#exploratory">How to read these</a></p>'
             f'<h4>Overall: did it help with anything?</h4><p class="soft">{esc(capital(words(said[ALL]["verdict_of_took"])))} who took it gave a verdict. The shares are of those authors.</p>'
             + exploratory_shares(site, VERDICTS, said[ALL], said[EITHER])
@@ -450,6 +454,7 @@ def exploratory_section(site: Site, drug: str) -> str:
             + exploratory_shares(site, {r: RESULT_WORDS[r] for r in ("improved", "no change", "mixed", "worsened")}, main[ALL]["outcomes_of_cds_effect"], main[EITHER]["outcomes_of_cds_effect"])
             + '<p class="soft">Tiredness and low energy count as CDS symptoms here, and can also be side effects. Leaving out all low-activity symptoms gives:</p>'
             + "".join(figure(f"{RESULT_WORDS[r]}, without low-activity symptoms", few(active[r])) for r in ("improved", "worsened"))
+            + (f'<p class="soft">{left.strip()}</p>' if left else "")
             + '<h4>What members say it helped with</h4><p class="soft">Each row is out of the authors who said what it did to that symptom. The rest said it was mixed or didn’t change.</p>' + helped + "</div>")
 
 
@@ -460,7 +465,7 @@ def exploratory_intro(site: Site) -> str:
             if score("improved") and score("not improved") and score("improved")["value"] > score("not improved")["value"] else "")
     return f"""<h2 id="exploratory">How to read the exploratory results</h2><div class="notice"><p><b>These numbers are not reliable enough to act on.</b> The labels behind them did not pass our accuracy check, or were never checked.
         They can suggest questions for research. They can’t show that a medicine works.</p></div>
-        <ul><li><b>Overall: did it help with anything?</b> This is about any benefit, not only CDS. Someone whose ADHD improved but whose CDS didn’t can count as helped. So can someone who had side effects or was only partly helped.
+        <ul><li><b>Overall: did it help with anything?</b> This is about any benefit, not only CDS. Someone whose ADHD improved but whose CDS didn’t can count as helped. So can someone who was helped by a combination that includes this medicine, and someone who had side effects or was only partly helped.
         “Didn’t help” and “made things worse” were labeled together. Nobody has checked these labels.</li>
         <li><b>Reported effectiveness for CDS symptoms.</b> This counts only effects that an author credits to that medicine alone. These labels did not pass our accuracy check.{found}{lean}</li>
         <li><b>What members say it helped with.</b> People tend to mention what changed, so a high share doesn’t mean most people who take it would notice this. Symptoms that fewer than {MIN_PERCENT} authors described are left out. Of the symptoms we looked for, the ones most authors say improved come first.</li>
@@ -600,11 +605,12 @@ def methods_page(site: Site) -> str:
     audited, differ_in = site.report.get("authors_audited"), len({m["author"] for m in site.report.get("author_mismatches", [])})
     authors_check = (f"<p>The figures in the tables are about single posts, but this site counts authors. For {audited} authors we also compared the answers for everything they wrote. "
                      f"For {differ_in} of them, at least one answer was different. We did not trace each difference.</p>" if audited else "")
+    rerun = f'<h3 id="rerun">What changed in the full reading</h3><p>{esc(site.site["rerun"])}</p>' if site.site.get("rerun") else ""
     meanings = "".join(f'<li><b>{esc(site.title(n))}</b>{esc(site.codebook_name(n))}, {esc(l["group"])}: {esc(" ".join(l["means"].split()))}</li>' for n, l in site.labels.items())
     changes = CHANGES + ((EXPLORED,) if site.explore else ()) + ((PARAPHRASED,) if any(f.get("paraphrases") for f in site.findings) else ())
     period = f'{esc(str(site.site.get("data_from") or "?"))} to {esc(str(site.site.get("data_to") or "?"))}'
     return f"""<p class="lead">How the numbers were made, how they were checked and what they can’t show.</p>
-        <h2>What this can and can’t show</h2><p>We count what people chose to write on r/SCT. “40% of authors mention brain fog” does not mean that 40% of people who have CDS have brain fog,
+        <h2>What this can and can’t show</h2><p>We count what people chose to write on r/SCT. How often authors mention brain fog can’t tell us how common it is among everyone who has CDS,
         and “most reports of a medicine are positive” does not mean it works. CDS has no official diagnosis, and authors’ statements about themselves were not verified.</p>
         <h2>Who did this</h2><p>This is a citizen science project run by one person. No clinician took part.</p>{did}
         {todo(site, "personal_stake", "any personal stake, such as having CDS or taking one of the medicines studied.")}
@@ -612,13 +618,13 @@ def methods_page(site: Site) -> str:
         Posts deleted after the data was collected were kept.</p>
         <h2>Counting</h2><ul><li>Each author counts once, however much they write.</li><li>The model labeled each post from a fixed codebook and had to give the author’s own words for every label.</li>
         <li>We did not check whether the company changed the model while it was reading the posts.</li>
-        <li>For a medicine, only effects the author credits to it alone are counted. If a symptom improved at one time and not at another, that is “mixed”.</li>
+        <li>For what a medicine did to a CDS symptom, only effects the author credits to it alone, while taking it, are counted. The overall verdict is broader: it can include other benefits, and combinations with other medicines. If a symptom improved at one time and not at another, the effect is “mixed”.</li>
         <li>What we show depends on how many authors a figure is out of. Under 10, no number. From 10 to 29, only the count. From 30, the count and a percentage. If fewer than 10 authors report something, we don’t give the count. The kinds of harm we looked for are always named if anyone reported one, even when rare.</li>
         {f"<li>{esc(site.site['gaps'])}</li>" if site.site.get("gaps") else ""}
         <li>“Says they do not have CDS” is used only to leave authors out. It had too few examples to check.</li>
         <li>The 95% interval shows how far a share could move by chance alone, treating these authors as a sample of people who might post. It doesn’t cover labeling mistakes or who chooses to post.</li></ul>
         <h2>How the labels were checked</h2>{checked}<p>Precision is the share of the labels that the check agreed with. Recall is the share of the check’s labels that were found.
-        A label passes at 0.80 for both, and 0.67 for agreement, with at least 30 examples found by the check. The tables count posts, not authors, and their intervals are approximate. A symptom or theme shows a number only if its own label passed, or just missed and is marked.</p>{authors_check}{accuracy}{joint}
+        A label passes at 0.80 for both, and 0.67 for agreement, with at least 30 examples found by the check. The tables count posts, not authors, and their intervals are approximate. A symptom or theme shows a number only if its own label passed, or just missed and is marked.</p>{authors_check}{accuracy}{rerun}{joint}
         <h2>Changed after we saw the results</h2><p>The labels, the instructions to the model and the main counting rules were fixed before the full reading.{" " + esc(site.coding("codebook")) if site.coding("codebook") else ""} The choices below came later, so they carry more risk of bias.</p>
         <ul>{"".join(f"<li>{esc(change)}</li>" for change in changes)}</ul>
         <h2>What the labels mean</h2><details><summary>All definitions</summary><ul>{meanings}</ul></details>

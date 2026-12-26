@@ -318,6 +318,27 @@ def test_exploratory_results_are_shown_and_marked_only_when_asked_for(results):
     assert "Exploratory" not in plain["treatments.html"] and "exploratory results" not in plain["methods.html"]
 
 
+def test_exploratory_results_say_who_drops_out_and_that_a_verdict_can_include_combinations(results):
+    treatments = results["treatments"]["atomoxetine"]
+    before = treatments["main"][build_site.ALL]["outcomes_of_cds_effect"]["improved"]["n"]
+    after = treatments["repeated_with"]["without low activity"]["outcomes_of_cds_effect"]["improved"]["n"]
+    pages = explored(results)
+    text = " ".join(Text(pages["treatments.html"]).text.split())
+    assert (f"This leaves {after:,} of the {before:,} authors" in text) == (10 <= after < before)
+    assert "a combination that includes this medicine" in text
+    assert "combinations with other medicines" in " ".join(Text(pages["methods.html"]).text.split())
+
+
+def test_a_full_reading_that_scored_differently_is_disclosed(results):
+    plain = build_site.render(site(results))
+    assert not any("rerun" in page for page in plain.values())
+    content = made_up_content()
+    content["site"]["rerun"] = "Invented: one label fell to 0.79."
+    pages = build_site.render(site(results, content))
+    assert 'href="methods.html#rerun"' in pages["index.html"]
+    assert pages["methods.html"].count('id="rerun"') == 1 and "one label fell to 0.79" in pages["methods.html"]
+
+
 def test_exploratory_results_never_give_a_count_under_10(results):
     for section in explored(results)["treatments.html"].split("Exploratory results <span")[1:]:
         assert not re.search(r"\b[1-9] of [\d,]+ authors", section.split("</article>")[0].split("Three predictions")[0])

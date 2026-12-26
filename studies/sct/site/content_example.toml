@@ -22,6 +22,7 @@ predictions_url = ""             # the public time stamp
 personal_stake = ""              # Eli's own words: any stake, such as having CDS or taking a treatment studied
 removal_contact = ""             # Eli's choice: how a member asks for their posts to be left out
 member_review = ""               # how many members replied, what changed, what they still dispute
+rerun = ""                       # optional: how the labels scored in the full reading, if that differs from the trial they were checked on
 
 # Who did what. Any of these may come from the pilot's report.json instead; if both give one, they must agree.
 [coding]
