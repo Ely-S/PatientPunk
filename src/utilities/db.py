@@ -203,11 +203,21 @@ class ReportWriter:
 
     def write_effects(self, report_id: int, effects) -> int:
         """Insert ``effects`` (objects with domain, symptom, direction, severity, attribution, quote,
-        dose — e.g. pipeline.effects.EffectValue) as this run's report_effects rows; see insert_report_rows."""
+        dose, after_stopping — e.g. pipeline.effects.EffectValue) as this run's report_effects rows; see insert_report_rows."""
         return self.insert_report_rows(
-            "report_effects", ("domain", "symptom", "direction", "severity", "attribution", "quote", "dose_id"), report_id,
-            [(e.domain, e.symptom, e.direction, e.severity, e.attribution, e.quote, e.dose) for e in effects],
+            "report_effects", ("domain", "symptom", "direction", "severity", "attribution", "quote", "dose_id", "after_stopping"), report_id,
+            [(e.domain, e.symptom, e.direction, e.severity, e.attribution, e.quote, e.dose, e.after_stopping) for e in effects],
         )
+
+    def write_labels(self, post_id: str, labels: list[tuple[str, str, str]]) -> int:
+        """Record ``post_id`` as read by this run and insert its (label, stance, quote) rows."""
+        self._conn.execute("INSERT INTO post_runs (run_id, post_id) VALUES (?, ?)", (self.run_id, post_id))
+        self._conn.executemany("INSERT INTO post_labels (run_id, post_id, label, stance, quote) VALUES (?, ?, ?, ?, ?)",
+                               [(self.run_id, post_id, *label) for label in labels])
+        self._pending += 1 + len(labels)
+        if self._pending >= COMMIT_EVERY:
+            self.flush()
+        return len(labels)
 
     def flush(self):
         """Commit any pending writes."""

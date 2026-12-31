@@ -175,8 +175,8 @@ def _classify_one(
                                     f"classification item {entry['id']}:{drug}")
         return ClassificationResult.model_validate(parse_json_object(raw))
     except (LLMParseError, LLMResponseError, ValidationError) as e:
-        log.warning(f"Skipping {entry['id']}:{drug}: {e}")
-        return ClassificationResult(sentiment="neutral", signal="n/a")
+        log.warning(f"Skipping {entry['id']}:{drug}: {type(e).__name__}")  # not the message: it can quote a post
+        return ClassificationResult(sentiment="neutral", signal="n/a", failed=True)
 
 
 def run_classification(
@@ -340,7 +340,7 @@ def run_classification(
         try:
             return batch, classify_batch(client, batch, id_to_text, prompts, config.max_upstream_chars)
         except (LLMParseError, LLMResponseError, ValidationError) as e:
-            log.warning(f"Batch failed for {drug} ({e}); retrying individually...")
+            log.warning(f"Batch failed for {drug} ({type(e).__name__}); retrying individually...")
             return batch, [
                 _classify_one(client, entry, d, id_to_text, prompts, config.max_upstream_chars)
                 for entry, d in batch
@@ -351,6 +351,7 @@ def run_classification(
     batch_iter = (batch for items in by_drug.values() for batch in itertools.batched(items, BATCH_SIZE))
     max_inflight = max(config.workers * 2, 1)
 
+    failed = 0
     with ThreadPoolExecutor(max_workers=config.workers) as pool:
         pending: dict[Future, list] = {}
 
@@ -364,7 +365,8 @@ def run_classification(
             batch, results = future.result()
 
             for (entry, drug), result in zip(batch, results):
-                if result.signal != "n/a" or result.personal_use:
+                failed += result.failed
+                if result.personal_use or (result.signal != "n/a" and not config.personal_use_only):
                     drug_counter[drug] += 1
                     if writer is not None:
                         writer.write_one(
@@ -381,6 +383,8 @@ def run_classification(
                 pending[f] = next_batch
 
     # Final stats
+    if failed:
+        log.error(f"{failed} of {total} items got no usable answer and are missing from the reports.")
     log.info(f"{sum(drug_counter.values())} sentiment records across {len(drug_counter)} drugs.")
     log.info("Top drugs:")
     for drug, count in drug_counter.most_common(10):

@@ -97,7 +97,7 @@ def test_split_retries_a_malformed_reply_down_to_single_items() -> None:
     sizes: list[int] = []
     budgets: list[int] = []
 
-    def stub(client, prompt, model=None, system=None, max_tokens=0) -> str:
+    def stub(client, prompt, model=None, system=None, max_tokens=0, validate=None) -> str:
         items = json.loads(prompt)["items"]
         sizes.append(len(items))
         budgets.append(max_tokens)
@@ -111,8 +111,18 @@ def test_split_retries_a_malformed_reply_down_to_single_items() -> None:
     assert results == {0: "t0", 1: "t1", 2: "t2", 3: "t3"} and dropped == 0
     assert sizes == [4, 2, 1, 1, 2, 1, 1] and budgets == [7 * n for n in sizes]
 
-    always_bad = lambda *a, **k: "garbage"  # noqa: E731
-    assert extract_with_split(None, batch[:1], step, "model", always_bad) == ({}, 0)  # a single item that stays malformed is skipped
+    replies: list[str] = []
+
+    def single(*_, validate, **__) -> str:
+        with pytest.raises(LLMParseError):
+            validate("garbage")  # what keeps a malformed reply out of the cache
+        return replies.pop(0)
+
+    good = '[{"item_id": 0, "value": "t0"}]'
+    replies[:] = [good[:-1], "garbage", good]  # a missing last bracket, as gpt-6-luna sometimes writes
+    assert extract_with_split(None, batch[:1], step, "model", single) == ({0: "t0"}, 0)
+    replies[:] = ["garbage"] * 3 + [good]
+    assert extract_with_split(None, batch[:1], step, "model", single) == ({}, 0)  # still malformed after three tries: skipped
 
 
 def test_aliases_from_db_reads_the_stored_spellings_and_rejects_corrupt_json(seeded: sqlite3.Connection) -> None:
@@ -128,7 +138,7 @@ def test_runner_counts_answered_failed_and_dropped_reports(seeded_db: Path) -> N
     """Three reports, batches of two: the two-item batch's transient transport error fails both; the solo report answers with one row and one dropped object."""
     written: list[tuple[int, str]] = []
 
-    def call(client, prompt, model=None, system=None, max_tokens=0) -> str:
+    def call(client, prompt, model=None, system=None, max_tokens=0, validate=None) -> str:
         items = json.loads(prompt)["items"]
         if len(items) > 1:
             raise httpx.ConnectError("transport down")
@@ -156,7 +166,7 @@ def test_an_empty_model_reply_is_a_failed_batch_not_an_abort(seeded_db: Path) ->
     """An empty reply (LLMResponseError from llm_call) is the provider's failure: the batch is counted failed and the run goes on."""
     from patientpunk._utils import LLMResponseError
 
-    def call(client, prompt, model=None, system=None, max_tokens=0) -> str:
+    def call(client, prompt, model=None, system=None, max_tokens=0, validate=None) -> str:
         raise LLMResponseError("empty response")
 
     setup = lambda conn, aliases, excluded: Step("sys", serialize_batch, parse, lambda w, c, v: 1, tokens_per_item=7)  # noqa: E731
@@ -182,7 +192,7 @@ def test_an_error_stops_the_queued_model_calls_and_drops_the_uncommitted_rows(se
         ))
     calls: list[int] = []
 
-    def call(client, prompt, model=None, system=None, max_tokens=0) -> str:
+    def call(client, prompt, model=None, system=None, max_tokens=0, validate=None) -> str:
         calls.append(len(json.loads(prompt)["items"]))
         return json.dumps([{"item_id": 0, "value": "row"}])
 

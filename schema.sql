@@ -154,11 +154,12 @@ CREATE TABLE report_effects (
     severity    TEXT CHECK (severity IN ('mild', 'moderate', 'severe', 'life_threatening')),  -- only when the author states it; NULL means unspecified, not mild
     attribution TEXT NOT NULL CHECK (attribution IN ('target', 'stack', 'unclear', 'other compound')),
     quote       TEXT NOT NULL,       -- verbatim sentence from the post
-    dose_id     INTEGER REFERENCES report_doses(dose_id)  -- NULL unless the author ties the effect to a stated dose; the dose row's own run_id says which dose run it came from
+    dose_id     INTEGER REFERENCES report_doses(dose_id),  -- NULL unless the author ties the effect to a stated dose; the dose row's own run_id says which dose run it came from
+    after_stopping INTEGER CHECK (after_stopping IN (0, 1))  -- 1: got worse after stopping the drug, which withdrawal can also cause; NULL: from a run that counted it as improved
 );
 CREATE INDEX idx_re_report ON report_effects(report_id);
 -- Each report's rows from its newest effects run (report_runs); none when that run found no effect.
-CREATE VIEW IF NOT EXISTS report_effects_latest AS
+CREATE VIEW IF NOT EXISTS report_effects_latest_all AS
     SELECT e.* FROM report_effects e
     WHERE e.run_id = (
         SELECT MAX(rr.run_id) FROM report_runs rr JOIN extraction_runs r ON r.run_id = rr.run_id
@@ -167,6 +168,29 @@ CREATE VIEW IF NOT EXISTS report_effects_latest AS
       AND e.report_id = (  -- and only for each post's latest treatment report (a reclassified post gets a new report)
         SELECT MAX(tr2.report_id) FROM treatment_reports tr2 JOIN treatment_reports tr ON tr.report_id = e.report_id
         WHERE tr2.post_id = tr.post_id AND tr2.drug_id = tr.drug_id
+    );
+-- The same without what got worse after stopping, which is neither a benefit nor a harm of taking the drug.
+CREATE VIEW IF NOT EXISTS report_effects_latest AS
+    SELECT * FROM report_effects_latest_all WHERE after_stopping IS NOT 1;
+
+-- One label of a study's codebook that a post's author reports or denies about themselves, with their
+-- words. Written by src/run_labels_pipeline.py, which records every post it read in post_runs; the
+-- codebook's labels and hash are in extraction_runs.config.
+CREATE TABLE post_labels (
+    run_id  INTEGER NOT NULL REFERENCES extraction_runs(run_id),
+    post_id TEXT NOT NULL REFERENCES posts(post_id),
+    label   TEXT NOT NULL,
+    stance  TEXT NOT NULL CHECK (stance IN ('reports', 'denies')),
+    quote   TEXT NOT NULL,
+    PRIMARY KEY (run_id, post_id, label)
+);
+
+-- Each post's labels from its newest labelling run; none when that run found nothing.
+CREATE VIEW IF NOT EXISTS post_labels_latest AS
+    SELECT l.* FROM post_labels l
+    WHERE l.run_id = (
+        SELECT MAX(pr.run_id) FROM post_runs pr JOIN extraction_runs r ON r.run_id = pr.run_id
+        WHERE pr.post_id = l.post_id AND r.extraction_type = 'post_labels'
     );
 
 -- Each user's profile from their newest demographics run; rows from CSV loads never count.

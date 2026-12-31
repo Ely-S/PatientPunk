@@ -331,6 +331,9 @@ def get_llm_client():
     endpoint via ``LLM_BASE_URL``).  Key precedence is provider-specific
     (see ``resolve_llm_config``); ``LLM_API_KEY`` always wins when set.
     """
+    if (os.environ.get("LLM_PROVIDER") or "").strip().lower() == "codex":
+        # Otherwise resolve_llm_config would pick a paid API from whichever key is set.
+        raise RuntimeError("LLM_PROVIDER=codex works only for the pipelines in src/")
     cfg = _CFG
 
     if cfg["provider"] == "openai":

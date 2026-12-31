@@ -739,3 +739,46 @@ def test_a_past_age_is_not_kept_as_the_current_age(evidence, kept):
     value = re.findall(r"\d+", evidence)[-1]
     reply = {"age": {"value": value, "evidence": evidence}}
     assert ("age" in demographics.parse_claims(reply, evidence)) is kept
+
+
+# ── Batches ──────────────────────────────────────────────────────────────────
+
+def test_a_batch_keeps_each_authors_answers_apart(db, monkeypatch):
+    conn, path = db
+    add_posts(conn, [("p1", "u1", ts(2024), None, "I'm 34."), ("p2", "u2", ts(2024), None, "I have POTS."),
+                     ("p3", "u3", ts(2024), None, "No idea.")])
+    prompts = []
+
+    def llm_call(client, prompt, **kwargs):
+        prompts.append(prompt)
+        stolen = {"age": claim("34", "I'm 34")}
+        pots = [{"name": "POTS", "type": "illness", "severity": None, "evidence": "I have POTS"}]
+        return json.dumps([{"item_id": 0, **NOTHING, **stolen, "conditions": []},
+                           {"item_id": 1, **NOTHING, **stolen, "conditions": pots},  # another item's age
+                           {"item_id": 2, **NOTHING, "conditions": pots}])           # another item's illness
+
+    monkeypatch.setattr(demographics, "llm_call", llm_call)
+    counts = demographics.run_demographics(path, batch_size=20)
+    assert len(prompts) == 1 and all(f"item_id {i}\n<patient_text>" in prompts[0] for i in range(3))
+    assert (counts["posts_read"], counts["posts_failed"]) == (3, 0)
+    assert conn.execute("SELECT post_id, field, value FROM demographic_claims").fetchall() == [("p1", "age", "34")]
+    assert conn.execute("SELECT post_id FROM conditions").fetchall() == [("p2",)]
+
+
+def test_an_unusable_batch_is_split_and_only_the_bad_post_is_lost(monkeypatch):
+    calls = []
+
+    def llm_call(client, prompt, **kwargs):
+        texts = re.findall(r"<patient_text>\n(.*?)\n</patient_text>", prompt)
+        calls.append(len(texts))
+        if "blocked" in texts:
+            raise LLMContentFilteredError("blocked")
+        if "bad" in texts:
+            return "no JSON"
+        reply = [{"item_id": i, **NOTHING, "conditions": []} for i in range(len(texts))]
+        return json.dumps(reply if len(texts) > 1 else reply[0])
+
+    monkeypatch.setattr(demographics, "llm_call", llm_call)
+    results = demographics.read_posts(None, ["a", "bad", "blocked", "b"])
+    assert results == [({}, []), None, demographics.BLOCKED, ({}, [])]
+    assert calls[:2] == [4, 2]

@@ -21,4 +21,5 @@ class ClassificationResult(BaseModel):
     sentiment: Literal["positive", "negative", "mixed", "neutral"]
     signal: Literal["strong", "moderate", "weak", "n/a"]
     personal_use: StrictBool = False
+    failed: bool = Field(default=False, exclude=True)  # set by us when the model gave no usable answer
     side_effects: list[SideEffectReport] = Field(default_factory=list)

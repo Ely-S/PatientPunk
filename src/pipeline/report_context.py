@@ -19,11 +19,13 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from patientpunk._utils import LLMContentFilteredError
 from utilities import MODEL_STRONG, LLMParseError, get_git_commit, is_transient_or_truncated, llm_call, log, parse_json_array
 from utilities.db import ReportWriter, open_db, post_text
 
 DEFAULT_PARENT_CHARS = 1500      # of the post being replied to, sent as context
 DEFAULT_SOLO_ABOVE_CHARS = 3000  # reports longer than this go one per call
+SINGLE_TRIES = 3                 # a report on its own has no smaller batch to fall back on
 _WS = re.compile(r"\s+")
 
 
@@ -186,19 +188,23 @@ def response_items(raw: str, expected_ids: list[int]) -> dict[int, dict]:
 
 
 def extract_with_split(
-    client, batch: list[ReportContext], step: Step, model: str, call: Callable[..., str]
+    client, batch: list[ReportContext], step: Step, model: str, call: Callable[..., str], tries: int = SINGLE_TRIES
 ) -> tuple[dict[int, Any], int]:
-    """Values per report_id and the dropped count for one batch; a malformed reply splits it, a malformed single is skipped."""
+    """Values per report_id and the dropped count for one batch; a malformed reply splits it, and a single is asked
+    SINGLE_TRIES times before it is skipped."""
+    ids = list(range(len(batch)))
     try:
-        raw = call(client, step.payload_fn(batch), model=model, system=step.system,
-                   max_tokens=step.tokens_per_item * len(batch))
-        per_item, dropped = step.parse_fn(raw, list(range(len(batch))))
+        raw = call(client, step.payload_fn(batch), model=model, system=step.system, max_tokens=step.tokens_per_item * len(batch),
+                   validate=lambda reply: response_items(reply, ids))  # so a malformed reply is never cached
+        per_item, dropped = step.parse_fn(raw, ids)
         return {batch[i].report_id: value for i, value in per_item.items()}, dropped
-    except LLMParseError as e:
+    except (LLMParseError, LLMContentFilteredError) as e:  # one blocked item must not lose the rest of its batch
         if len(batch) == 1:
-            log.warning(f"Skipping report {batch[0].report_id}: {e}")
+            if tries > 1 and isinstance(e, LLMParseError):
+                return extract_with_split(client, batch, step, model, call, tries - 1)
+            log.warning(f"Skipping report {batch[0].report_id}: {type(e).__name__}")  # not the message: it can quote a post
             return {}, 0
-        log.warning(f"Malformed reply for a batch of {len(batch)}; splitting. {e}")
+        log.warning(f"Unusable reply for a batch of {len(batch)}; splitting. {type(e).__name__}")
         mid = len(batch) // 2
         left, dropped_left = extract_with_split(client, batch[:mid], step, model, call)
         right, dropped_right = extract_with_split(client, batch[mid:], step, model, call)
@@ -215,6 +221,55 @@ class StepSummary:
     rows: int
     failed: int             # reports with no usable reply; a failed batch counts every report in it
     dropped: int            # objects the model returned that did not validate
+
+
+def run_batches(writer: ReportWriter, client, batches: list[list], step: Step, model: str, workers: int,
+                call: Callable[..., str]) -> StepSummary:
+    """Send every batch to the model on a pool and write each item's values; the run stops on an error
+    that asking again would not fix."""
+    total = sum(map(len, batches))
+    batches = iter(batches)
+    reports = with_rows = rows = failed = dropped = 0
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        # At most workers * 2 batches in flight, the next submitted as one completes (like the sentiment
+        # classifier), so an error ends the run after the calls already made, not after the whole queue.
+        in_flight: dict[Future, list[ReportContext]] = {}
+
+        def submit_next() -> None:
+            for batch in batches:
+                in_flight[pool.submit(extract_with_split, client, batch, step, model, call)] = batch
+                return
+
+        try:
+            for _ in range(workers * 2):
+                submit_next()
+            while in_flight:
+                future = next(as_completed(in_flight))
+                batch = in_flight.pop(future)
+                try:
+                    results, dropped_in_batch = future.result()
+                except Exception as e:  # noqa: BLE001
+                    if not is_transient_or_truncated(e):  # a configuration error or a bug: stop, it is not a failed batch
+                        raise
+                    log.warning(f"Batch of {len(batch)} failed: {type(e).__name__}: {e}")
+                    failed += len(batch)
+                else:
+                    dropped += dropped_in_batch
+                    for context in batch:
+                        if context.report_id not in results:
+                            failed += 1
+                            continue
+                        n = step.write_fn(writer, context, results[context.report_id])
+                        reports += 1
+                        rows += n
+                        with_rows += bool(n)
+                    if reports % 80 < len(batch):  # about every 80 reports
+                        log.info(f"  {reports}/{total} reports, {rows} rows")
+                submit_next()
+        except BaseException:
+            pool.shutdown(wait=False, cancel_futures=True)  # queued batches never call the model; in-flight ones finish
+            raise
+    return StepSummary(writer.run_id, reports, with_rows, rows, failed, dropped)
 
 
 def run_report_step(
@@ -269,53 +324,10 @@ def run_report_step(
         raise ValueError(f"Step.run_config must not override shared keys: {sorted(clash)}")
     run_config |= step.run_config
     log.info(f"{len(contexts)} reports for {drug!r}; model {model}")
-    batches = iter(make_batches(contexts, batch_size, solo_above_chars))
-    reports = with_rows = rows = failed = dropped = 0
-    workers = max(1, workers)
-    with (
-        ReportWriter(db_path, run_config, get_git_commit(), extraction_type=extraction_type) as writer,
-        ThreadPoolExecutor(max_workers=workers) as pool,
-    ):
+    with ReportWriter(db_path, run_config, get_git_commit(), extraction_type=extraction_type) as writer:
         log.info(f"Extraction run {writer.run_id}")
-        # At most workers * 2 batches in flight, the next submitted as one completes (like the sentiment
-        # classifier), so an error ends the run after the calls already made, not after the whole queue.
-        in_flight: dict[Future, list[ReportContext]] = {}
-
-        def submit_next() -> None:
-            for batch in batches:
-                in_flight[pool.submit(extract_with_split, client, batch, step, model, call)] = batch
-                return
-
-        try:
-            for _ in range(workers * 2):
-                submit_next()
-            while in_flight:
-                future = next(as_completed(in_flight))
-                batch = in_flight.pop(future)
-                try:
-                    results, dropped_in_batch = future.result()
-                except Exception as e:  # noqa: BLE001
-                    if not is_transient_or_truncated(e):  # a configuration error or a bug: stop, it is not a failed batch
-                        raise
-                    log.warning(f"Batch of {len(batch)} failed: {type(e).__name__}: {e}")
-                    failed += len(batch)
-                else:
-                    dropped += dropped_in_batch
-                    for context in batch:
-                        if context.report_id not in results:
-                            failed += 1
-                            continue
-                        n = step.write_fn(writer, context, results[context.report_id])
-                        reports += 1
-                        rows += n
-                        with_rows += bool(n)
-                    if reports % 80 < len(batch):  # about every 80 reports
-                        log.info(f"  {reports}/{len(contexts)} reports, {rows} rows")
-                submit_next()
-        except BaseException:
-            pool.shutdown(wait=False, cancel_futures=True)  # queued batches never call the model; in-flight ones finish
-            raise
-        summary = StepSummary(writer.run_id, reports, with_rows, rows, failed, dropped)
+        summary = run_batches(writer, client, make_batches(contexts, batch_size, solo_above_chars), step, model,
+                              max(1, workers), call)
     log.info(
         f"Done: {summary.reports} reports, {summary.reports_with_rows} with rows, {summary.rows} rows, "
         f"{summary.failed} failed, {summary.dropped} objects dropped"

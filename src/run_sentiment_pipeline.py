@@ -67,6 +67,7 @@ def run_pipeline(config: PipelineConfig, *, skip_extract: bool = False, skip_can
         # convention. The dose and effects steps inherit this for their prompts, not the spelling list.
         "drug_excluded_compounds": (config.drug_excluded_aliases or [])[:1],
         "max_upstream_depth": config.max_upstream_depth,
+        "personal_use_only": config.personal_use_only,
         "max_upstream_chars": config.max_upstream_chars,
         "workers": config.workers,
         # The classify prompts are rendered per drug, so this hashes their SOURCE (the prefilter text plus
@@ -108,6 +109,8 @@ def main():
     drug_group = parser.add_mutually_exclusive_group()
     drug_group.add_argument("--drug", type=str, default=None, help="Restrict canonicalize + classify to a single target drug and its synonyms. Extract still runs on full corpus.")
     drug_group.add_argument("--drug-file", type=str, default=None, help="Text file of drug + aliases, one per line, first line canonical. Skips the LLM alias lookup.")
+    parser.add_argument("--personal-use-only", action="store_true",
+                        help="Store only reports whose author says they took the drug themselves.")
     parser.add_argument(
         "--drug-exclude-file",
         type=str,
@@ -175,6 +178,7 @@ def main():
         db_path=Path(args.db),
         limit=args.limit,
         reclassify=args.reclassify,
+        personal_use_only=args.personal_use_only,
         max_upstream_chars=args.max_upstream_chars,
         max_upstream_depth=args.max_upstream_depth,
         workers=args.workers,
