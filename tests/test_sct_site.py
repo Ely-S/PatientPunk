@@ -422,3 +422,24 @@ def test_the_joint_group_is_scored_as_one_status(tmp_path, monkeypatch):
     monkeypatch.setattr(group_accuracy.pilot, "coded_facts", lambda path, kind, groups: coded)
     score = group_accuracy.score(tmp_path, tmp_path / "book.toml")
     assert (score["result"], score["true_examples"], score["precision"]["value"], score["recall"]["value"]) == ("passes", 40, .9, .9)
+
+
+def test_full_reading_marks_and_topic_navigation(results):
+    content = made_up_content()
+    content["full_reading"] = {"daydreams": .785, "slow thinking": "passed"}
+    content["topics"] = {"Time & work": ["loses jobs"]}
+    pages = build_site.render(site(results, content))
+    for name in ("index.html", "symptoms.html"):
+        assert "Full reading 0.785 · below 0.80" in pages[name]
+        assert "Full reading ≥ 0.80" in pages[name]
+    assert 'href="#topic-1">Time &amp; work' in pages["index.html"]
+    assert 'id="topic-1"' in pages["index.html"] and "Other experiences" in pages["index.html"]
+
+
+def test_private_story_is_never_in_public_output(results, tmp_path):
+    content = made_up_content()
+    content["site"]["personal_story"] = True
+    (tmp_path / "story.html").write_text("old private copy")
+    build_site.build(site(results, content), tmp_path)
+    assert not (tmp_path / "story.html").exists()
+    assert "story.html" not in (tmp_path / "index.html").read_text()

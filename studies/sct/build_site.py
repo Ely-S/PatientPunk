@@ -97,7 +97,17 @@ class Site:
     def unchecked(self, about: str) -> list[str]:
         return [f for f in self.fields(about) if self.checked.get(f, {}).get("result") != "passes" and not self.near(f)]
 
+    def full_mark(self, label: str) -> str:
+        score = self.content.get("full_reading", {}).get(label)
+        if score is None:
+            return ""
+        return ("Full reading ≥ 0.80" if score == "passed" or score >= MIN_SCORE else f"Full reading {score:.3f} · below 0.80")
+
     def tag(self, about: str, scores: bool = True) -> str:
+        if mark := self.full_mark(about):
+            kind = "soft" if "≥" in mark else "tag"
+            pilot = " · just missed in pilot" if self.near(about) else ""
+            return f' <span class="{kind}">{mark}{pilot}</span>'
         if self.near(about):
             f = self.checked[about]
             return (' <span class="tag">just missed our accuracy mark'
@@ -110,6 +120,8 @@ class Site:
 
     def name(self, label: str) -> str:
         """For tables, where the full tag would not fit."""
+        if mark := self.full_mark(label):
+            return f"{self.title(label)} ({mark})"
         return self.title(label) + " (just missed)" * self.near(label)
 
     def codebook_name(self, label: str) -> str:
@@ -333,16 +345,40 @@ def repeats(site: Site, names: list[str], what: str) -> str:
 
 def index_page(site: Site) -> str:
     groups = site.other_groups()
-    sections = "".join(label_section(site, g, capital(g if g != "theme" else "what members describe")) for g in groups)
+    links = []
+    if topics := site.content.get("topics"):
+        remaining = set(site.label_names(groups))
+        sections = ""
+        for title, labels in [*topics.items(), ("Other experiences", sorted(remaining))]:
+            names = [n for n in labels if n in remaining]
+            if not names:
+                continue
+            remaining.difference_update(names)
+            anchor = f"topic-{len(links)+1}"
+            links.append(f'<li><a href="#{anchor}">{esc(title)}</a></li>')
+            sections += f'<h2 id="{anchor}">{esc(title)}</h2>' + "".join(label_card(site, n) for n in names)
+    else:
+        sections = "".join(label_section(site, g, capital(g if g != "theme" else "what members describe")) for g in groups)
+    contents = ('<nav aria-label="On this page"><ul>' + "".join(links) + '</ul></nav>') if links else ""
+    feature = ""
+    if site.draft and site.site.get("personal_story"):
+        talk = "taking part in conversation"
+        feature = f"""<section class="finding"><h2>Keeping up with a conversation</h2>
+        <p>Members describe finding it hard to respond, keep up or speak up when others are talking. The studies we found focused on children. What does joining in feel like for adults?</p>
+        {figure("Mentioned by authors who say they have or suspect CDS" + site.tag(talk), site.cell(talk))}
+        <p>Frequent posters had more chances to mention these experiences.</p>
+        <a href="story.html">Read the short story about conversation, memory and what the counts miss →</a></section>"""
     points = "".join(f"<li>{esc(point)}</li>" for point in site.site.get("summary", []))
     shown = chart(site)
-    rerun = ' That check was made on a trial reading, and some answers changed in the full one. <a href="methods.html#rerun">What changed</a>.' if site.site.get("rerun") else ""
+    rerun = ' Some answers changed between readings. <a href="methods.html#rerun">What changed</a>.' if site.site.get("rerun") else ""
+    scores = "Full-reading scores show the lower of precision and recall. Both need to reach 0.80." if site.content.get("full_reading") else ""
     limits = ("<p>We count what people chose to write. A number here is the share of authors who mentioned something, not how common it is. "
               f"Not mentioning something doesn’t mean it is absent. Most authors don’t state their age, so some may be under 18.</p>{whose(site)}")
     return sections and f"""<p class="lead">What members of the r/SCT community on Reddit say about living with cognitive disengagement syndrome
         (CDS, formerly called sluggish cognitive tempo or SCT).</p>
+        {feature}{contents}
         {f'<h2>In short</h2><ul class="short">{points}</ul>' if points else ""}
-        {f'<h2>What members mention most</h2>{limits}<p>The chart shows only labels that passed our accuracy check, and those that just missed it, which are marked. The thin line on each bar shows the 95% interval.{rerun}</p><div class="chart">{shown}</div>' if shown else ""}
+        {f'<h2>What members mention most</h2>{limits}<p>The pilot determined which counts appear. {scores} The thin line on each bar shows the 95% interval.{rerun}</p><div class="chart">{shown}</div>' if shown else ""}
         {"" if shown else limits}{sections}{repeats(site, site.label_names(groups), 'Reports')}"""
 
 
@@ -440,22 +476,22 @@ def exploratory_section(site: Site, drug: str) -> str:
     main, said, active = t["main"], t["sentiment"], t["repeated_with"]["without low activity"]["outcomes_of_cds_effect"]
     title = {n.lower(): site.title(n) for n in site.labels} | {"cds overall": "CDS as a whole"}
     enough = sorted(((s, o) for s, o in t["by_symptom"].items() if o and o["improved"].get("n", 0) >= MIN_PERCENT), key=lambda x: -x[1]["improved"]["k"])
-    helped = (table(f"What members say {drug} helped with", ["Symptom", "Improved", "Got worse"],
+    helped = (table(f"Reported changes by symptom for {drug}", ["Symptom", "Improved", "Got worse"],
                     [[esc(title.get(s, capital(s))), *(esc(capital(words(few(o[r])))) for r in ("improved", "worsened"))] for s, o in enough])
               if enough else '<p class="soft">No symptom was mentioned by enough authors to show.</p>')
     before, after = main[ALL]["outcomes_of_cds_effect"]["improved"].get("n", 0), active["improved"].get("n", 0)
     left = (f" This leaves {after:,} of the {before:,} authors. For the others, the only clear outcome was about low activity, so the two results are not about the same people."
             if 10 <= after < before else "")
     return (f'<div class="finding"><h3>Exploratory results <span class="tag">not validated</span></h3><p class="soft"><a href="#exploratory">How to read these</a></p>'
-            f'<h4>Overall: did it help with anything?</h4><p class="soft">{esc(capital(words(said[ALL]["verdict_of_took"])))} who took it gave a verdict. The shares are of those authors.</p>'
+            f'<h4>Overall: did it help with anything?</h4><p class="tag">Unchecked overall ratings</p><p class="soft">{esc(capital(words(said[ALL]["verdict_of_took"])))} who took it gave a verdict. The shares are of those authors.</p>'
             + exploratory_shares(site, VERDICTS, said[ALL], said[EITHER])
-            + "<h4>Reported effectiveness for CDS symptoms</h4>"
+            + '<h4>Reported changes in CDS symptoms</h4><p class="notice">These labels failed the accuracy check. Missed reports may inflate the share who improved.</p>'
             f'<p class="soft">{esc(capital(words(main[ALL]["cds_effect_of_took"])))} who took it said what it did to a published CDS symptom, or to their CDS as a whole. The shares are of those authors.</p>'
             + exploratory_shares(site, {r: RESULT_WORDS[r] for r in ("improved", "no change", "mixed", "worsened")}, main[ALL]["outcomes_of_cds_effect"], main[EITHER]["outcomes_of_cds_effect"])
-            + '<p class="soft">Tiredness and low energy count as CDS symptoms here, and can also be side effects. Leaving out all low-activity symptoms gives:</p>'
+            + '<h4>How much does the definition matter?</h4><p class="notice">These estimates use the same unreliable labels. Tiredness and low energy count as CDS symptoms here, and can also be side effects. Here is what changes when we leave those symptoms out.</p>'
             + "".join(figure(f"{RESULT_WORDS[r]}, without low-activity symptoms", few(active[r])) for r in ("improved", "worsened"))
-            + (f'<p class="soft">{left.strip()}</p>' if left else "")
-            + '<h4>What members say it helped with</h4><p class="soft">Each row is out of the authors who said what it did to that symptom. The rest said it was mixed or didn’t change.</p>' + helped + "</div>")
+            + (f'<p><strong>{left.strip()}</strong></p>' if left else "")
+            + '<h4>Changes by symptom</h4><p class="notice">These symptom ratings are unvalidated. The percentages only describe authors who reported a change or no change.</p><p class="soft">Each row is out of the authors who said what it did to that symptom. The rest said it was mixed or didn’t change.</p>' + helped + "</div>")
 
 
 def exploratory_intro(site: Site) -> str:
@@ -467,8 +503,8 @@ def exploratory_intro(site: Site) -> str:
         They can suggest questions for research. They can’t show that a medicine works.</p></div>
         <ul><li><b>Overall: did it help with anything?</b> This is about any benefit, not only CDS. Someone whose ADHD improved but whose CDS didn’t can count as helped. So can someone who was helped by a combination that includes this medicine, and someone who had side effects or was only partly helped.
         “Didn’t help” and “made things worse” were labeled together. Nobody has checked these labels.</li>
-        <li><b>Reported effectiveness for CDS symptoms.</b> This counts only effects that an author credits to that medicine alone. These labels did not pass our accuracy check.{found}{lean}</li>
-        <li><b>What members say it helped with.</b> People tend to mention what changed, so a high share doesn’t mean most people who take it would notice this. Symptoms that fewer than {MIN_PERCENT} authors described are left out. Of the symptoms we looked for, the ones most authors say improved come first.</li>
+        <li><b>Reported changes in CDS symptoms.</b> This counts only effects that an author credits to that medicine alone. These labels did not pass our accuracy check.{found}{lean}</li>
+        <li><b>Changes by symptom.</b> People tend to mention what changed, so a high share doesn’t mean most people who take it would notice this. Symptoms that fewer than {MIN_PERCENT} authors described are left out. Of the symptoms we looked for, the ones most authors say improved come first.</li>
         <li><b>All of them.</b> Nobody was compared with a group taking nothing. We chose to show these after seeing them.</li></ul>"""
 
 
@@ -609,11 +645,16 @@ def methods_page(site: Site) -> str:
     meanings = "".join(f'<li><b>{esc(site.title(n))}</b>{esc(site.codebook_name(n))}, {esc(l["group"])}: {esc(" ".join(l["means"].split()))}</li>' for n, l in site.labels.items())
     changes = CHANGES + ((EXPLORED,) if site.explore else ()) + ((PARAPHRASED,) if any(f.get("paraphrases") for f in site.findings) else ())
     period = f'{esc(str(site.site.get("data_from") or "?"))} to {esc(str(site.site.get("data_to") or "?"))}'
+    private = site.draft and site.site.get("personal_story")
+    stake = "" if private else todo(site, "personal_stake", "any personal stake, such as having CDS or taking one of the medicines studied.")
+    review = "" if private else f'<h2>Member review</h2>{todo(site, "member_review", "how many members replied, what changed and what they still dispute.")}'
+    removal = "" if private else ("If you posted on r/SCT and want your posts left out, you can ask, and the counts and pages will be rebuilt without them."
+                                  + todo(site, "removal_contact", "how members should ask for removal. Eli needs to choose the contact."))
     return f"""<p class="lead">How the numbers were made, how they were checked and what they can’t show.</p>
         <h2>What this can and can’t show</h2><p>We count what people chose to write on r/SCT. How often authors mention brain fog can’t tell us how common it is among everyone who has CDS,
         and “most reports of a medicine are positive” does not mean it works. CDS has no official diagnosis, and authors’ statements about themselves were not verified.</p>
         <h2>Who did this</h2><p>This is a citizen science project run by one person. No clinician took part.</p>{did}
-        {todo(site, "personal_stake", "any personal stake, such as having CDS or taking one of the medicines studied.")}
+        {stake}
         <h2>Data</h2><p>Posts and comments on r/SCT from {period}, by {site.r['authors']:,} eligible authors. Reddit and the r/SCT community gave permission, and an IRB approved the study.
         Posts deleted after the data was collected were kept.</p>
         <h2>Counting</h2><ul><li>Each author counts once, however much they write.</li><li>The model labeled each post from a fixed codebook and had to give the author’s own words for every label.</li>
@@ -628,15 +669,74 @@ def methods_page(site: Site) -> str:
         <h2>Changed after we saw the results</h2><p>The labels, the instructions to the model and the main counting rules were fixed before the full reading.{" " + esc(site.coding("codebook")) if site.coding("codebook") else ""} The choices below came later, so they carry more risk of bias.</p>
         <ul>{"".join(f"<li>{esc(change)}</li>" for change in changes)}</ul>
         <h2>What the labels mean</h2><details><summary>All definitions</summary><ul>{meanings}</ul></details>
-        <h2>Member review</h2>{todo(site, "member_review", "how many members replied, what changed and what they still dispute.")}
-        <h2>Privacy and removal</h2><p>This site shows totals and paraphrases only: no usernames, links to posts or quotes. If you posted on r/SCT and want your posts left out, you can ask,
-        and the counts and pages will be rebuilt without them.</p>{todo(site, "removal_contact", "how members should ask for removal. Eli needs to choose the contact.")}"""
+        {review}
+        <h2>Privacy</h2><p>This site shows totals and paraphrases only. It omits usernames, links to posts and quotes.</p>{removal}"""
 
 
 # ── Building ─────────────────────────────────────────────────────────────────
 
 BUILDERS = {"index.html": index_page, "symptoms.html": symptoms_page, "how-it-unfolds.html": unfolds_page, "who.html": who_page,
             "treatments.html": treatments_page, "questions.html": questions_page, "methods.html": methods_page}
+
+
+def personal_story(site: Site) -> str:
+    """Private reading copy, generated from the same aggregates as the tables."""
+    talk, memory = "taking part in conversation", "keeping information available"
+    levels = site.r["labels_by_posting_level"]
+    drug = site.r["treatments"]["atomoxetine"]
+    whole = drug["main"][ALL]["outcomes_of_cds_effect"]
+    reduced = drug["repeated_with"]["without low activity"]["outcomes_of_cds_effect"]
+
+    if not site.explore or any(not site.counted(n) for n in (talk, memory, "poor focus")):
+        raise ValueError("The personal story needs the selected findings and exploratory medicine results")
+
+    def stat(cell):
+        if cell.get("shown") != "percent" or cell["k"] < MIN_COUNT:
+            raise ValueError("Revisit the personal story before using smaller groups")
+        return f'<b>{percent(cell["share"])}</b> <small>{cell["k"]:,} of {cell["n"]:,} authors</small>'
+
+    def row(label, cell, color=""):
+        return f'<div class="row {color}"><div>{label}</div><div>{stat(cell)}</div>{bar(cell)}</div>'
+
+    bars = "".join(f'<div class="band"><strong>{esc(level)} {"contribution" if level == "1" else "contributions"}</strong>'
+                   + row("Conversation", part[talk]["reports"])
+                   + row("Memory", part[memory]["reports"], "rust") + "</div>" for level, part in levels.items())
+    return f"""<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex"><title>When joining in is the hard part · r/SCT</title>
+<style>{STYLE.with_name("story.css").read_text(encoding="utf-8")}</style></head>
+<body><main>
+<header>r/SCT &nbsp; / &nbsp; Personal draft &nbsp; · &nbsp; {esc(site.site["data_from"])} – {esc(site.site["data_to"])}</header>
+<h1>When joining in is the hard part</h1>
+<p class="lead">Finding the words is one part of a conversation. What else can make it hard to join in?</p>
+<p>Members of r/SCT describe finding it hard to respond, keep up or speak up when others are talking. Some also mention trouble putting thoughts into words. Others don’t, though leaving it out doesn’t mean they never have it.</p>
+<p>In this Reddit community, {site.cell(talk)["n"]:,} authors said they had or suspected cognitive disengagement syndrome (CDS), formerly called sluggish cognitive tempo. Here’s what came up in their writing.</p>
+<section><h2>Where attention meets everyday life</h2>
+{row("Poor focus", site.cell("poor focus"))}
+{row("Holding on to information", site.cell(memory), "rust")}
+{row("Taking part in conversation", site.cell(talk))}
+<p class="note">The thin lines show 95% intervals. They leave out labeling errors. For conversation, the lower of precision and recall was {site.content["full_reading"][talk]:.3f}, just below the study’s 0.80 cutoff. Treat the count as approximate.</p>
+<p>The studies this project found on joining conversations focused on children. The posts suggest a question for adults. When you go quiet in a group, what is going on?</p></section>
+<section><h2>How much did each person write?</h2>
+<p>Imagine trying to learn about someone’s life from one comment. If they wrote about sleep, you might learn nothing about their friendships. Now imagine having twenty comments to read.</p>
+<figure><figcaption>Share who mentioned each difficulty, grouped by total posts and comments</figcaption>{bars}</figure>
+<p>With one contribution, the two difficulties came up about equally often. Among the most frequent contributors, three in four mentioned trouble holding on to information.</p>
+<p>These are different groups of people. More writing gives a difficulty more chances to surface. People struggling more may also have more reason to post. The archive can’t tell us how much each explanation matters.</p></section>
+<section><h2>One medicine, two ways to count</h2>
+<p>Even the definition of a symptom can change the picture. Consider all r/SCT authors who described a CDS outcome while taking atomoxetine, including those who never stated their CDS status.</p>
+<aside><strong>Exploratory only.</strong> The AI labels failed the accuracy check and missed a larger share of reports of no improvement than of improvement. These figures can’t establish whether the medicine works.</aside>
+{row("Reported improvement", whole["improved"])}
+{row("Reported worsening", whole["worsened"], "rust")}
+<p>Those counts are nearly even. Now leave out low-activity symptoms such as tiredness. Some authors described only those symptoms, so they drop out of the comparison.</p>
+{row("Improvement after exclusions", reduced["improved"])}
+{row("Worsening after exclusions", reduced["worsened"], "rust")}
+<p><strong>The improvement count barely moved, from {whole["improved"]["k"]} to {reduced["improved"]["k"]}.</strong> The group shrank from {whole["improved"]["n"]} to {reduced["improved"]["n"]} authors. That’s how the share reporting improvement jumped even as the count fell. Both comparisons also include mixed and unchanged reports in their totals.</p></section>
+<section><h2>What I’d ask next</h2>
+<p class="lead">Think about the last time you wanted to join a conversation but couldn’t. What got in the way?</p>
+<p>Ask everyone the same question, including people who posted only once. That would give the quietest contributors the same invitation to describe what happened.</p></section>
+<footer>AI models labeled the posts and checked a sample. The same model both labeled and checked the medicine outcomes. No person verified the labels. These are mentions in a self-selected community. No clinician reviewed this draft.
+<p><a href="index.html">All findings</a> · <a href="treatments.html#atomoxetine">Medicine tables</a> · <a href="methods.html#rerun">How the labels scored</a></p></footer>
+</main></body></html>"""
 
 
 def render(site: Site) -> dict[str, str]:
@@ -647,6 +747,14 @@ def render(site: Site) -> dict[str, str]:
                   "person": "labeled by an AI model and checked against one person’s coding"}.get(site.coding("coder_kind"), "labeled by an AI model")
     pages = {}
     for name, body in bodies.items():
+        disclosure = {
+            "treatments.html": "One AI model labeled medicine use. A second model both labeled and checked symptom changes. Overall ratings and side effects were unchecked.",
+            "who.html": "AI labeled these reports. Age, sex, country and other conditions were unchecked.",
+            "methods.html": "Checks varied by label. Some results were never checked.",
+            "questions.html": "These questions come from self-reports and remain open.",
+        }.get(name, f"Counted from what r/SCT authors chose to write, {checked_by}.")
+        if name == "treatments.html" and (not site.explore or not site.coding("effects_by") or site.coding("effects_by") != site.coding("coded_by")):
+            disclosure = "These reports cannot establish what a medicine caused."
         nav = "".join(f'<li><a href="{n}"{" aria-current=page" if n == name else ""}>{PAGES[n]}</a></li>' for n in bodies)
         pages[name] = f"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
@@ -659,16 +767,18 @@ def render(site: Site) -> dict[str, str]:
 <div class="notice"><p><b>These are self-reports, not medical advice.</b> No clinician has reviewed this site.</p>
 <p>Problems like these can have other causes. Ask a clinician about ruling out sleep, mood and thyroid problems, among others.</p></div>
 {body}</main>
-<footer><div class="wrap">Counted from what r/SCT authors chose to write, {checked_by}. <a href="methods.html">Methods, limits and removal requests</a></div></footer>
+<footer><div class="wrap">{disclosure} <a href="methods.html">Methods and limits</a></div></footer>
 </body></html>
 """
+    if site.draft and site.site.get("personal_story"):
+        pages["story.html"] = personal_story(site)
     return pages
 
 
 def build(site: Site, out: Path) -> list[str]:
     pages = render(site)
     out.mkdir(parents=True, exist_ok=True)
-    for name in PAGES:  # a page that lost its data must not linger from an earlier build
+    for name in (*PAGES, "story.html"):  # a page that lost its data must not linger from an earlier build
         (out / name).unlink(missing_ok=True)
     for name, page in pages.items():
         (out / name).write_text(page, encoding="utf-8")

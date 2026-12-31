@@ -1,0 +1,23 @@
+* { box-sizing: border-box }
+body { margin: 0; background: #faf7ef; color: #202d2b; font: 1.18rem/1.6 Georgia, serif }
+main { max-width: 39rem; padding: 2rem 1.2rem; margin: auto }
+header, footer, figure, .row, .note, aside { font: .94rem/1.5 system-ui, sans-serif }
+header, section, footer { border-top: 1px solid #b9b8a9; padding-top: 1rem; margin-top: 2rem }
+header { margin: 0; color: #146458; text-transform: uppercase; font-size: .76rem; font-weight: 700; letter-spacing: .09em }
+h1, h2 { line-height: 1.05; text-wrap: balance; letter-spacing: -.035em; margin: .55em 0 }
+h1 { font-size: clamp(2.6rem, 9vw, 4.5rem) }
+h2 { font-size: clamp(1.8rem, 6vw, 2.35rem) }
+.lead { font-size: 1.4rem; line-height: 1.45; color: #14584c }
+a { color: #095c54 }
+figure { margin: 1.6rem 0; padding: 1rem; background: #fffdf9; border: 1px solid #ddd8ca }
+figcaption { font-weight: 650 }
+.band { margin-top: 1rem; padding-top: .75rem; border-top: 1px solid #ddd8ca }
+.row { display: flex; flex-wrap: wrap; justify-content: space-between; column-gap: .6rem; margin: .85rem 0; font-variant-numeric: tabular-nums; --tone: #116e62 }
+.rust { --tone: #a34426 }
+b { color: var(--tone); font-size: 1.1rem }
+small, footer, .note { color: #525a55 }
+.track { flex: 0 0 100%; position: relative; background: #e7e3d8; height: .65rem; margin-top: .25rem }
+i, u { position: absolute; height: 100%; background: var(--tone) }
+u { top: 40%; height: 2px; background: #151c1c; box-shadow: 0 0 0 1px #fff9 }
+aside { padding: 1rem; border-left: 3px solid #a34426; background: #f7e9db }
+@media print { .row, .band, aside { break-inside: avoid } h2 { break-after: avoid } }
